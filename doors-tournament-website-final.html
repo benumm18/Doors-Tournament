@@ -1,0 +1,2037 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Doors Tournament</title>
+  <!-- React + ReactDOM -->
+  <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <!-- Babel standalone (transpiles JSX in-browser) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <!-- Firebase v9 compat (works like v8 API, easier for inline use) -->
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box;}
+    body{background:#080504;overflow-x:hidden;}
+    #root{min-height:100vh;}
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <!-- Firebase config + global helpers -->
+  <script>
+    // ════════════════════════════════════════════════════
+    // PASTE YOUR FIREBASE CONFIG HERE
+    // (Get this from Firebase Console → Project Settings → Your apps → SDK setup)
+    // ════════════════════════════════════════════════════
+    const firebaseConfig = {
+      apiKey:            "AIzaSyD11hrJxAryCqEPyt9QlmcaANBf8yHe14g",
+      authDomain:        "doors-tournament.firebaseapp.com",
+      databaseURL:       "https://console.firebase.google.com/u/0/project/doors-tournament/database/doors-tournament-default-rtdb/data/~2F",
+      projectId:         "doors-tournament",
+      storageBucket:     "doors-tournament.firebasestorage.app",
+      messagingSenderId: "674466977884",
+      appId:             "1:674466977884:web:a139b50850d2f19e2fae99",
+      measurementId: "G-706GS4EW3P"
+    };
+
+    const app = firebase.initializeApp(firebaseConfig);
+    const fbDB = firebase.database();
+
+    // Expose helpers used by the app code below
+    function fbRef(db, path)    { return db.ref(path); }
+    function fbGet(ref)         { return ref.once('value'); }
+    function fbSet(ref, val)    { return ref.set(val); }
+    function fbOnValue(ref, cb) {
+      ref.on('value', cb);
+      return () => ref.off('value', cb); // returns unsubscribe
+    }
+  </script>
+
+  <!-- App (JSX transpiled by Babel) -->
+  <script type="text/babel" data-presets="react">
+    const { useState, useEffect, useRef, useMemo, useCallback } = React;
+
+
+const TIER_COLORS = {
+  "SS+":{ text:"#FFE566",glow:"#FFD700",bg:"#1c1600" },"SS":{ text:"#F0C030",glow:"#F0B800",bg:"#181200" },
+  "S1":{ text:"#D4960A",glow:"#C88000",bg:"#130e00" },"S2":{ text:"#B87808",glow:"#A06800",bg:"#100b00" },
+  "S3":{ text:"#9A6006",glow:"#845000",bg:"#0d0900" },"S4":{ text:"#7C4A04",glow:"#663C00",bg:"#0a0700" },
+  "S5":{ text:"#5E3803",glow:"#4A2C00",bg:"#080500" },"C1":{ text:"#00FFF0",glow:"#00DDCC",bg:"#001c1a" },
+  "C2":{ text:"#00C8BC",glow:"#009990",bg:"#001412" },"C3":{ text:"#009088",glow:"#006860",bg:"#000e0d" },
+  "T1":{ text:"#E080FF",glow:"#CC44FF",bg:"#1a0024" },"T2":{ text:"#B856E0",glow:"#9020CC",bg:"#12001a" },
+  "T3":{ text:"#8C30B8",glow:"#680898",bg:"#0c0012" },"T4":{ text:"#641490",glow:"#440070",bg:"#07000b" },
+  "M1":{ text:"#70CCFF",glow:"#40AAFF",bg:"#001828" },"M2":{ text:"#4496E0",glow:"#1870CC",bg:"#00101e" },
+  "M3":{ text:"#2870C0",glow:"#0050A8",bg:"#000b17" },"M4":{ text:"#1654A0",glow:"#003C88",bg:"#000710" },
+  "M5":{ text:"#0C3C80",glow:"#002868",bg:"#00040c" },"M6":{ text:"#062460",glow:"#001848",bg:"#000208" },
+  "M7":{ text:"#030F40",glow:"#000C30",bg:"#000104" },"R1":{ text:"#FF7050",glow:"#FF4010",bg:"#1c0800" },
+  "R2":{ text:"#E04828",glow:"#CC2800",bg:"#150500" },"R3":{ text:"#B02808",glow:"#941000",bg:"#0e0300" },
+  "R4":{ text:"#7E1000",glow:"#600400",bg:"#090100" },"A1":{ text:"#D4D4D4",glow:"#B0B0B0",bg:"#161616" },
+  "A2":{ text:"#A8A8A8",glow:"#888888",bg:"#111111" },"A3":{ text:"#7C7C7C",glow:"#606060",bg:"#0c0c0c" },
+  "A4":{ text:"#545454",glow:"#3C3C3C",bg:"#080808" },"A5":{ text:"#303030",glow:"#202020",bg:"#040404" },
+  "P1":{ text:"#44CC44",glow:"#20A020",bg:"#001800" },
+};
+const tc = code => TIER_COLORS[code] || { text:"#c8a96e",glow:"#c8841060",bg:"#0d0802" };
+const tierFamily = code => code.replace(/\+$/,"").replace(/\d+$/,"").charAt(0);
+const neededToWin = bo => Math.ceil(bo/2);
+// ═══════════════════════════════════════════════════════════════════════════════
+// BADGES + SCORING
+// ═══════════════════════════════════════════════════════════════════════════════
+const BADGES = [
+  {id:"a_hard_place",label:"A Hard Place",tier:"SS+",pos:0},{id:"jeff_killer",label:"Survival Jeff the Killer",tier:"SS+",pos:1},
+  {id:"double_feature",label:"Double Feature",tier:"SS",pos:0},{id:"rocky_road",label:"Rocky Road",tier:"SS",pos:1},
+  {id:"see_you_soon",label:"See You Soon",tier:"SS",pos:2},{id:"down_the_drain",label:"Down the Drain",tier:"SS",pos:3},
+  {id:"hotel_hell",label:"Hotel Hell",tier:"SS",pos:4},{id:"high_roller",label:"High Roller",tier:"SS",pos:5},
+  {id:"everything_everywhere",label:"Everything Everywhere All at Once",tier:"SS",pos:6},
+  {id:"down_water_spout",label:"Down the Water Spout",tier:"S1",pos:0},{id:"trespassing",label:"Trespassing",tier:"S1",pos:1},
+  {id:"not_five_stars",label:"Not Five Stars",tier:"S1",pos:2},{id:"rock_bottom",label:"Rock Bottom",tier:"S2",pos:0},
+  {id:"expert_technician",label:"Expert Technician",tier:"S2",pos:1},{id:"drakobloxxers",label:"Survive the Drakobloxxers",tier:"S2",pos:2},
+  {id:"in_plain_sight_2",label:"In Plain Sight 2",tier:"S2",pos:3},{id:"running_track",label:"Running Track",tier:"S2",pos:4},
+  {id:"silent_night",label:"Silent Night",tier:"S2",pos:5},{id:"sshh",label:"Sshh!!",tier:"S3",pos:0},
+  {id:"winner_winner",label:"Winner Winner",tier:"S3",pos:1},{id:"far_from_home",label:"Far From Home",tier:"S3",pos:2},
+  {id:"other_way_around",label:"Other Way Around",tier:"S3",pos:3},{id:"the_hunt",label:"THE HUNT: First Edition",tier:"S3",pos:4},
+  {id:"a_triple",label:"A Triple",tier:"S3",pos:5},{id:"low_latency",label:"Low Latency",tier:"S3",pos:6},
+  {id:"clean_run",label:"Clean Run",tier:"S3",pos:7},{id:"winner",label:"Winner",tier:"S4",pos:0},
+  {id:"pointers",label:"Pointers",tier:"S4",pos:1},{id:"ring_out",label:"Ring Out",tier:"S4",pos:2},
+  {id:"the_one_who_dealt_it",label:"The One Who Dealt It",tier:"S4",pos:3},{id:"rebound",label:"Rebound",tier:"S4",pos:4},
+  {id:"two_steps_forward",label:"Two Steps Forward",tier:"S4",pos:5},{id:"you_can_run",label:"You Can Run",tier:"S4",pos:6},
+  {id:"machine_learning",label:"Machine Learning",tier:"S4",pos:7},{id:"parallel_processing",label:"Parallel Processing",tier:"S4",pos:8},
+  {id:"out_of_my_way",label:"Out of My Way",tier:"S5",pos:0},{id:"i_see_you",label:"I See You",tier:"S5",pos:1},
+  {id:"look_at_me",label:"Look at Me",tier:"S5",pos:2},{id:"void_buster",label:"Void Buster",tier:"C1",pos:0},
+  {id:"truer_tower_hero",label:"Truer Tower Hero",tier:"C2",pos:0},{id:"hotel_adventurer",label:"Hotel Adventurer",tier:"C2",pos:1},
+  {id:"true_tower_hero",label:"True Tower Hero",tier:"C2",pos:2},{id:"we_out_here",label:"We Out Here",tier:"C3",pos:0},
+  {id:"tower_hero",label:"Tower Hero",tier:"C3",pos:1},{id:"youre_it",label:"You're It",tier:"C3",pos:2},
+  {id:"a1000",label:"A-1000",tier:"T1",pos:0},{id:"battler",label:"Battler",tier:"T1",pos:1},
+  {id:"hardstuck",label:"Hardstuck",tier:"T1",pos:2},{id:"hundred_of_many",label:"Hundred of Many",tier:"T2",pos:0},
+  {id:"back_on_track",label:"Back on Track",tier:"T2",pos:1},{id:"good_haul",label:"Good Haul",tier:"T3",pos:0},
+  {id:"uptime",label:"Uptime",tier:"T3",pos:1},{id:"sugar_crash",label:"Sugar Crash",tier:"T3",pos:2},
+  {id:"trick_or_treat",label:"Trick or Treat!",tier:"T4",pos:0},{id:"sugar_rush",label:"Sugar Rush",tier:"T4",pos:1},
+  {id:"feed_the_birds",label:"Feed the Birds",tier:"M1",pos:0},{id:"party_wipe",label:"Party Wipe",tier:"M1",pos:1},
+  {id:"rebirth",label:"Rebirth",tier:"M1",pos:2},{id:"picking_flowers",label:"Picking Flowers",tier:"M1",pos:3},
+  {id:"the_bigger_they_are",label:"The Bigger They Are",tier:"M1",pos:4},{id:"queens_gambit",label:"Queen's Gambit",tier:"M1",pos:5},
+  {id:"lost_in_translation",label:"Lost in Translation",tier:"M2",pos:0},{id:"interconnected",label:"Interconnected",tier:"M2",pos:1},
+  {id:"all_figured_out",label:"All Figured Out",tier:"M2",pos:2},{id:"touched_grass",label:"Touched Grass",tier:"M2",pos:3},
+  {id:"take_a_breather",label:"Take a Breather",tier:"M2",pos:4},{id:"trial_and_error",label:"Trial and Error",tier:"M2",pos:5},
+  {id:"its_not_my_time",label:"It's Not My Time",tier:"M3",pos:0},{id:"lost_in_the_dark",label:"Lost in the Dark",tier:"M3",pos:1},
+  {id:"stop_right_there",label:"Stop Right There",tier:"M3",pos:2},{id:"grin_reaper",label:"Grin Reaper",tier:"M3",pos:3},
+  {id:"red_mist",label:"Red Mist",tier:"M3",pos:4},{id:"red_light",label:"Red Light",tier:"M3",pos:5},
+  {id:"bug_bomb",label:"Bug Bomb",tier:"M3",pos:6},{id:"look_man_no_looking",label:"Lookman No Looking",tier:"M3",pos:7},
+  {id:"not_funny",label:"Not Funny",tier:"M3",pos:8},{id:"time_out",label:"Time Out",tier:"M3",pos:9},
+  {id:"under_new_management",label:"Under New Management",tier:"M3",pos:10},
+  {id:"around_back",label:"Around Back",tier:"M4",pos:0},{id:"roomy",label:"Roomy",tier:"M4",pos:1},
+  {id:"detour",label:"Detour",tier:"M4",pos:2},{id:"herb_of_viridis",label:"Herb of Viridis",tier:"M4",pos:3},
+  {id:"a_bone_to_pick",label:"A Bone to Pick",tier:"M4",pos:4},{id:"pls_donate",label:"Pls Donate",tier:"M4",pos:5},
+  {id:"unbound",label:"Unbound",tier:"M5",pos:0},{id:"two_steps_ahead",label:"Two Steps Ahead",tier:"M5",pos:1},
+  {id:"you_cant_see_me",label:"You Can't See Me",tier:"M5",pos:2},{id:"outwitted",label:"Outwitted",tier:"M5",pos:3},
+  {id:"i_hate_you",label:"I Hate You",tier:"M5",pos:4},{id:"stay_out_of_my_way",label:"Stay Out of My Way",tier:"M5",pos:5},
+  {id:"dead_of_night",label:"Dead of Night",tier:"M6",pos:0},{id:"trickshot",label:"Trickshot",tier:"M6",pos:1},
+  {id:"improvise",label:"Improvise",tier:"M6",pos:2},{id:"in_plain_sight",label:"In Plain Sight",tier:"M7",pos:0},
+  {id:"back_from_the_dead",label:"Back from the Dead",tier:"M7",pos:1},{id:"group_member",label:"Group Member",tier:"M7",pos:2},
+  {id:"doh",label:"D'oh!",tier:"R1",pos:0},{id:"scammed",label:"Scammed",tier:"R2",pos:0},
+  {id:"bug_zapper",label:"Bug Zapper",tier:"R2",pos:1},{id:"playtimes_over",label:"Playtime's Over",tier:"R2",pos:2},
+  {id:"meet_jack",label:"Meet Jack",tier:"R3",pos:0},{id:"you_finally_turn_green",label:"You Finally Turn Green",tier:"R3",pos:1},
+  {id:"error",label:"Error",tier:"R4",pos:0},{id:"trade_offer",label:"Trade Offer",tier:"R4",pos:1},
+  {id:"playtime",label:"Playtime",tier:"R4",pos:2},{id:"meet_timothy",label:"Meet Timothy",tier:"R4",pos:3},
+  {id:"evil_be_gone",label:"Evil Be Gone",tier:"A1",pos:0},{id:"supporting_businesses",label:"Supporting Small Businesses",tier:"A1",pos:1},
+  {id:"it_stares_back",label:"It Stares Back",tier:"A2",pos:0},{id:"helping_hand",label:"Helping Hand",tier:"A2",pos:1},
+  {id:"just_a_prank",label:"Just a Prank",tier:"A2",pos:2},{id:"i_dont_believe",label:"I Don't Believe My Eyes",tier:"A2",pos:3},
+  {id:"whoever_smelt_it",label:"Whoever Smelt It",tier:"A2",pos:4},{id:"wrong_room",label:"Wrong Room",tier:"A2",pos:5},
+  {id:"eviction_notice",label:"Eviction Notice",tier:"A2",pos:6},{id:"finders_keepers",label:"Finders Keepers",tier:"A3",pos:0},
+  {id:"potassium_power",label:"Potassium Power",tier:"A3",pos:1},{id:"betrayal",label:"Betrayal",tier:"A3",pos:2},
+  {id:"buddy_system",label:"Buddy System",tier:"A3",pos:3},{id:"ten_of_many",label:"Ten of Many",tier:"A4",pos:0},
+  {id:"one_of_many",label:"One of Many",tier:"A4",pos:1},{id:"welcome_back",label:"Welcome Back",tier:"A5",pos:0},
+  {id:"welcome",label:"Welcome",tier:"A5",pos:1},{id:"holiday_spirit",label:"Holiday Spirit",tier:"P1",pos:0},
+];
+const TIER_RANKING = ["SS+","SS","T1","C1","S1","M1","S2","M2","C2","R1","T2","R2","C3","S3","T3","M3","M4","T4","M5","A1","S4","R3","M6","A2","S5","R4","A3","M7","A4","A5","P1"];
+const FORMULA = {badgeScoreMax:750,curveExponent:2.8,multStep:0.5,multBase:5.0,posPenalty:0.20,deathCap:700,starBonus:5};
+
+function calcScore(badge,deaths,hasStar){
+  const f=FORMULA,N=TIER_RANKING.length,i=TIER_RANKING.indexOf(badge.tier);
+  if(i===-1) return 0;
+  const Pm=BADGES.filter(b=>b.tier===badge.tier).length;
+  const D=Math.min(Math.max(0,parseInt(deaths)||0),f.deathCap);
+  const rev=(N-1)-i,bs=f.badgeScoreMax*Math.pow(rev/(N-1),f.curveExponent);
+  const pf=1-(Pm>1?(badge.pos/Pm)*f.posPenalty:0),mult=f.multBase+rev*f.multStep;
+  const raw=bs*pf*mult+D*mult/2;
+  const div=f.badgeScoreMax*(f.multBase+(N-1)*f.multStep)+f.deathCap*(f.multBase+(N-1)*f.multStep)/2;
+  return Math.min(Math.round(Math.min(Math.max(raw/div*100,0),100)+(hasStar?1:0)*f.starBonus),100);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// STORAGE
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// SHARED STORAGE  (shared:true so ALL users see the same tournament)
+// ═══════════════════════════════════════════════════════════════════════════════
+const TKEY = "doors-tournament-v3";
+const POLL_MS = 3000; // spectators refresh every 3 s
+
+// ── Firebase helpers (injected at runtime) ──
+// fbDB, fbRef, fbGet, fbSet, fbOnValue are set up in the HTML wrapper
+async function sharedLoad() {
+  try {
+    const snap = await fbGet(fbRef(fbDB, TKEY));
+    return snap.exists() ? snap.val() : null;
+  } catch(e) { console.warn('load err', e); return null; }
+}
+async function sharedSave(v) {
+  try { await fbSet(fbRef(fbDB, TKEY), v); }
+  catch(e) { console.warn('save err', e); }
+}
+
+// ── default formula params (same as skill predictor) ──────────────────────────
+const DEFAULT_FORMULA = {badgeScoreMax:750,curveExponent:2.8,multStep:0.5,multBase:5.0,posPenalty:0.20,deathCap:700,starBonus:5};
+
+function calcScore(badge, deaths, hasStar, formula) {
+  const f = formula || DEFAULT_FORMULA;
+  const N = TIER_RANKING.length, i = TIER_RANKING.indexOf(badge.tier);
+  if (i === -1) return 0;
+  const Pm = BADGES.filter(b => b.tier === badge.tier).length;
+  const D = Math.min(Math.max(0, parseInt(deaths)||0), f.deathCap);
+  const rev = (N-1)-i, bs = f.badgeScoreMax * Math.pow(rev/(N-1), f.curveExponent);
+  const pf = 1 - (Pm>1 ? (badge.pos/Pm)*f.posPenalty : 0), mult = f.multBase + rev*f.multStep;
+  const raw = bs*pf*mult + D*mult/2;
+  const div = f.badgeScoreMax*(f.multBase+(N-1)*f.multStep) + f.deathCap*(f.multBase+(N-1)*f.multStep)/2;
+  return Math.min(Math.round(Math.min(Math.max(raw/div*100,0),100) + (hasStar?1:0)*f.starBonus), 100);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// SCHEDULE + TABLE HELPERS
+// ═══════════════════════════════════════════════════════════════════════════════
+function getRounds(n) { return n<=4?3:n<=8?2:1; }
+
+function makeGroupSchedule(players, rounds) {
+  const matches=[], n=players.length, pairs=[];
+  for(let i=0;i<n;i++) for(let j=i+1;j<n;j++) pairs.push([i,j]);
+  for(let r=0;r<rounds;r++) pairs.forEach(([a,b],idx)=>
+    matches.push({id:`g_${players[a].id}_${players[b].id}_r${r}`, p1Id:players[a].id, p2Id:players[b].id,
+      p1Win:null, p2Win:null, p1Points:null, p2Points:null, round:r+1, matchNum:idx+1}));
+  return matches;
+}
+
+function computeGroupTable(players, schedule) {
+  const stats={};
+  players.forEach(p=>{ stats[p.id]={id:p.id,name:p.name,badge:p.badge,score:p.score,w:0,l:0,pf:0,pa:0,played:0}; });
+  schedule.forEach(m=>{
+    if(m.p1Win===null && m.p2Win===null) return;
+    const winner = m.p1Win ? m.p1Id : m.p2Win ? m.p2Id : null;
+    if(!winner) return;
+    const pf1=parseInt(m.p1Points)||0, pf2=parseInt(m.p2Points)||0;
+    if(stats[m.p1Id]){ stats[m.p1Id].played++; stats[m.p1Id].pf+=pf1; stats[m.p1Id].pa+=pf2; if(m.p1Win) stats[m.p1Id].w++; else stats[m.p1Id].l++; }
+    if(stats[m.p2Id]){ stats[m.p2Id].played++; stats[m.p2Id].pf+=pf2; stats[m.p2Id].pa+=pf1; if(m.p2Win) stats[m.p2Id].w++; else stats[m.p2Id].l++; }
+  });
+  return Object.values(stats).sort((a,b)=>{
+    if(b.w!==a.w) return b.w-a.w;
+    const d=(b.pf-b.pa)-(a.pf-a.pa); if(d!==0) return d;
+    if(b.pf!==a.pf) return b.pf-a.pf;
+    return b.score-a.score;
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// GROUP DRAW  — World Cup style: same tier family kept apart as much as possible
+// ═══════════════════════════════════════════════════════════════════════════════
+function drawGroups(players, numGroups, groupSize) {
+  const total = numGroups * groupSize;
+  const pool = [...players].sort((a,b)=>b.score-a.score).slice(0, total);
+
+  // Bucket by tier family, shuffle each bucket
+  const buckets = {};
+  pool.forEach(p => {
+    const f = tierFamily(p.badge?.tier||"P1");
+    if (!buckets[f]) buckets[f] = [];
+    buckets[f].push(p);
+  });
+  Object.values(buckets).forEach(b => b.sort(()=>Math.random()-0.5));
+
+  // Sort families largest→smallest so we handle the hardest constraints first
+  const famOrder = Object.keys(buckets).sort((a,b)=>buckets[b].length-buckets[a].length);
+
+  const groups = Array.from({length:numGroups}, ()=>[]);
+
+  // Assign every player one-by-one, greedily picking the best group:
+  //   1. Not full
+  //   2. Fewest players of this family already in it  (minimise clashes)
+  //   3. Fewest total players (spread evenly)
+  //   4. Random tiebreak
+  const allPlayers = [];
+  famOrder.forEach(f => buckets[f].forEach(p => allPlayers.push(p)));
+
+  for (const p of allPlayers) {
+    const fam = tierFamily(p.badge?.tier||"P1");
+    const available = groups
+      .map((g, i) => ({ i, g }))
+      .filter(({ g }) => g.length < groupSize);
+
+    available.sort((a, b) => {
+      const famA = a.g.filter(x=>tierFamily(x.badge?.tier||"P1")===fam).length;
+      const famB = b.g.filter(x=>tierFamily(x.badge?.tier||"P1")===fam).length;
+      if (famA !== famB) return famA - famB;       // fewer same-family first
+      if (a.g.length !== b.g.length) return a.g.length - b.g.length; // smaller group first
+      return Math.random() - 0.5;                  // random tiebreak
+    });
+
+    if (available.length > 0) groups[available[0].i].push(p);
+  }
+
+  return groups.map(g => [...g].sort(()=>Math.random()-0.5));
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// BRACKET HELPERS
+// ═══════════════════════════════════════════════════════════════════════════════
+function shuffle(arr){ return [...arr].sort(()=>Math.random()-0.5); }
+
+function buildNormalBracket(groups, schedules) {
+  const firsts=[], seconds=[];
+  groups.forEach((g,gi)=>{
+    const tbl=computeGroupTable(g,schedules[gi]||[]);
+    firsts.push({...(tbl[0]||g[0]),fromGroup:gi});
+    if(tbl[1]||g[1]) seconds.push({...(tbl[1]||g[1]),fromGroup:gi});
+  });
+  const secPool=shuffle(seconds); const matches=[];
+  const total = firsts.length + seconds.length;
+  // Determine starting stage based on number of playoff matches (pairs)
+  const numMatches = firsts.length; // each first gets one opponent
+  // numMatches: 1=Final, 2=SF, 4=QF, 8=R16
+  let startId, startBo;
+  if (numMatches >= 8)      { startId = "r16"; startBo = 3; }
+  else if (numMatches >= 4) { startId = "qf";  startBo = 3; }
+  else if (numMatches >= 2) { startId = "sf";  startBo = 5; }
+  else                      { startId = "final"; startBo = 7; }
+  shuffle(firsts).forEach((f,i)=>{
+    let opp=secPool.find(s=>s.fromGroup!==f.fromGroup)||secPool[0];
+    if(opp) secPool.splice(secPool.indexOf(opp),1);
+    matches.push({id:`${startId}_${i}`,p1:f,p2:opp||null,wins1:0,wins2:0,games:[],done:false,winner:null,loser:null,bo:startBo});
+  });
+  return {rounds:[matches],thirdPlace:null,final:null,champion:null};
+}
+
+function buildDoubleElimBracket(groups, schedules) {
+  const adv=[];
+  groups.forEach((g,gi)=>{
+    const tbl=computeGroupTable(g,schedules[gi]||[]);
+    adv.push({...(tbl[0]||g[0]),fromGroup:gi,groupRank:1});
+    if(tbl[1]||g[1]) adv.push({...(tbl[1]||g[1]),fromGroup:gi,groupRank:2});
+  });
+  const firsts=shuffle(adv.filter(p=>p.groupRank===1));
+  let secPool=shuffle(adv.filter(p=>p.groupRank===2));
+
+  // ── WB Round 1 ──
+  const wm=[];
+  firsts.forEach((f,i)=>{
+    let opp=secPool.find(s=>s.fromGroup!==f.fromGroup)||secPool[0];
+    if(opp) secPool.splice(secPool.indexOf(opp),1);
+    wm.push({id:`wb_r1_m${i}`,p1:f,p2:opp||null,
+      wins1:0,wins2:0,games:[],done:false,winner:null,loser:null,
+      bo:1,bracket:'winners',round:1,p1Feeder:null,p2Feeder:null});
+  });
+
+  // ── Pre-build all WB rounds ──
+  let wRound=1, allWm=[...wm];
+  while(true){
+    const prev=allWm.filter(m=>m.round===wRound);
+    if(prev.length<=1) break;
+    const nextR=wRound+1;
+    for(let i=0;i<prev.length;i+=2){
+      allWm.push({id:`wb_r${nextR}_m${Math.floor(i/2)}`,p1:null,p2:null,
+        wins1:0,wins2:0,games:[],done:false,winner:null,loser:null,
+        bo:1,bracket:'winners',round:nextR,
+        p1Feeder:`${prev[i].id}_winner`,
+        p2Feeder:prev[i+1]?`${prev[i+1].id}_winner`:null});
+    }
+    wRound=nextR;
+  }
+
+  // ── Pre-build LB rounds ──
+  // Correct double-elim LB structure:
+  //
+  // WB R1 has N matches → N losers drop into LB.
+  //   LB R1: pair them (N/2 matches) → N/2 survivors
+  //
+  // WB R2 has N/2 matches → N/2 losers drop.
+  //   LB feed: N/2 survivors vs N/2 new losers, 1-to-1 (N/2 matches) → N/2 survivors
+  //   LB consolidation: pair survivors (N/4 matches) → N/4 survivors
+  //
+  // WB R3 has N/4 matches → N/4 losers drop.
+  //   LB feed: N/4 survivors vs N/4 new losers (N/4 matches) → N/4 survivors
+  //   LB consolidation: N/8 matches → N/8 survivors
+  //
+  // ...continue until 1 LB survivor → Grand Final vs WB champion.
+  //
+  // Key invariant: after each feed+consolidation cycle,
+  //   lbSurvivorCount = wbNextRoundMatchCount (so they pair perfectly).
+
+  const lm=[];
+  let lRound=0;
+  let lbSurvivorFeeders=[]; // winner-feeder strings from last completed LB round
+
+  for(let wr=1;wr<=wRound;wr++){
+    const wbRoundMatches=allWm.filter(m=>m.round===wr);
+    const wbLoserFeeders=wbRoundMatches.map(m=>`${m.id}_loser`);
+
+    if(wr===1){
+      // LB R1: pair WB R1 losers against each other
+      lRound++;
+      const newFeeders=[];
+      for(let i=0;i<wbLoserFeeders.length;i+=2){
+        const mid=`lb_r${lRound}_m${Math.floor(i/2)}`;
+        lm.push({id:mid,p1:null,p2:null,
+          wins1:0,wins2:0,games:[],done:false,winner:null,loser:null,
+          bo:1,bracket:'losers',round:lRound,
+          p1Feeder:wbLoserFeeders[i],
+          p2Feeder:wbLoserFeeders[i+1]||null});
+        newFeeders.push(`${mid}_winner`);
+      }
+      lbSurvivorFeeders=newFeeders;
+      // After LB R1: lbSurvivorFeeders.length === wbLoserFeeders.length/2
+      // which equals the number of WB R2 losers (perfect for next feed)
+    } else {
+      // Feed round: 1-to-1, LB survivors meet new WB losers
+      // lbSurvivorFeeders.length should equal wbLoserFeeders.length here
+      lRound++;
+      const feedCount=Math.max(lbSurvivorFeeders.length, wbLoserFeeders.length);
+      const feedFeeders=[];
+      for(let i=0;i<feedCount;i++){
+        const mid=`lb_r${lRound}_m${i}`;
+        lm.push({id:mid,p1:null,p2:null,
+          wins1:0,wins2:0,games:[],done:false,winner:null,loser:null,
+          bo:1,bracket:'losers',round:lRound,
+          p1Feeder:lbSurvivorFeeders[i]||null,
+          p2Feeder:wbLoserFeeders[i]||null});
+        feedFeeders.push(`${mid}_winner`);
+      }
+      lbSurvivorFeeders=feedFeeders;
+
+      // Consolidation rounds: keep halving until we reach the count
+      // needed for the next WB round's feed (or until 1 survivor for GF)
+      const nextWbLoserCount = wr<wRound
+        ? allWm.filter(m=>m.round===wr+1).length
+        : 0; // last WB round → consolidate to 1
+
+      while(lbSurvivorFeeders.length > Math.max(nextWbLoserCount, 1)){
+        // Only consolidate if we need to halve for the next feed
+        // If nextWbLoserCount === lbSurvivorFeeders.length we're already balanced
+        if(wr < wRound && lbSurvivorFeeders.length === nextWbLoserCount) break;
+        if(lbSurvivorFeeders.length <= 1) break;
+        lRound++;
+        const newFeeders=[];
+        for(let i=0;i<lbSurvivorFeeders.length;i+=2){
+          const mid=`lb_r${lRound}_m${Math.floor(i/2)}`;
+          lm.push({id:mid,p1:null,p2:null,
+            wins1:0,wins2:0,games:[],done:false,winner:null,loser:null,
+            bo:1,bracket:'losers',round:lRound,
+            p1Feeder:lbSurvivorFeeders[i],
+            p2Feeder:lbSurvivorFeeders[i+1]||null});
+          newFeeders.push(`${mid}_winner`);
+        }
+        lbSurvivorFeeders=newFeeders;
+        if(newFeeders.length===1) break;
+      }
+    }
+  }
+
+  // ── Grand Final ──
+  const wbFinalId=`wb_r${wRound}_m0`;
+  const lbFinalFeeder=lbSurvivorFeeders[0]||null;
+  const gf={id:'gf_1',p1:null,p2:null,
+    wins1:0,wins2:0,games:[],done:false,winner:null,loser:null,
+    bo:1,bracket:'grand',
+    p1Feeder:`${wbFinalId}_winner`,
+    p2Feeder:lbFinalFeeder};
+
+  return {wMatches:allWm,lMatches:lm,grandFinal:gf,
+    grandFinalReset:false,grandFinalReset2:null,champion:null};
+}
+
+function advanceNormalBracket(upd) {
+  const lastRound = upd.rounds[upd.rounds.length-1];
+  if(!lastRound.every(m=>m.done)) return upd;
+  const rW=lastRound.map(m=>m.winner).filter(Boolean);
+  const rL=lastRound.map(m=>m.loser).filter(Boolean);
+  const firstId = lastRound[0]?.id || '';
+  const isR16 = firstId.startsWith("r16");
+  const isQF  = firstId.startsWith("qf");
+  const isSF  = firstId.startsWith("sf");
+
+  const alreadyHasQF = upd.rounds.some(r=>r[0]?.id?.startsWith("qf"));
+  const alreadyHasSF = upd.rounds.some(r=>r[0]?.id?.startsWith("sf"));
+
+  if(isR16 && rW.length>=2 && !alreadyHasQF && !upd.final){
+    const qf=[];
+    for(let i=0;i<rW.length;i+=2)
+      qf.push({id:`qf_${i}`,p1:rW[i],p2:rW[i+1]||null,wins1:0,wins2:0,games:[],done:false,winner:null,loser:null,bo:3});
+    upd.rounds=[...upd.rounds,qf];
+  } else if(isQF && rW.length>=2 && !alreadyHasSF && !upd.final){
+    const sf=[];
+    for(let i=0;i<rW.length;i+=2)
+      sf.push({id:`sf_${i}`,p1:rW[i],p2:rW[i+1]||null,wins1:0,wins2:0,games:[],done:false,winner:null,loser:null,bo:5});
+    upd.rounds=[...upd.rounds,sf];
+  } else if(isSF && !upd.final){
+    if(rW.length>=2){
+      upd.final={id:"final",p1:rW[0],p2:rW[1],wins1:0,wins2:0,games:[],done:false,winner:null,loser:null,bo:7};
+      if(rL.length>=2) upd.thirdPlace={id:"third",p1:rL[0],p2:rL[1],wins1:0,wins2:0,games:[],done:false,winner:null,loser:null,bo:7};
+    }
+  }
+  return upd;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// RANDOM PLAYERS (playtesting)
+// ═══════════════════════════════════════════════════════════════════════════════
+const RANDOM_NAMES = ["Rush","Seek","Figure","Timothy","Eyes","Dupe","Screech","Ambush","Hide","Jack",
+  "Glitch","Halt","Jeff","El Goblino","Guiding Light","Starlight","Curious Light","Bob","Void",
+  "Backbone","Giggle","Shadow","Snare","Grumble","Lookman","Grin","Wander","Flicker","Ruse","Specter"];
+
+function makeRandomPlayers(count=16) {
+  const shuffled=[...RANDOM_NAMES].sort(()=>Math.random()-0.5);
+  return shuffled.slice(0,count).map((name,i)=>{
+    const badge=BADGES[Math.floor(Math.random()*BADGES.length)];
+    const deaths=Math.floor(Math.random()*600);
+    const hasStar=Math.random()>0.6;
+    const score=calcScore(badge,deaths,hasStar,DEFAULT_FORMULA);
+    return {id:Date.now()+"_"+i+"_"+Math.random(),name,badge,deaths,hasStar,score,approved:true};
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PASSCODE MODAL
+// ═══════════════════════════════════════════════════════════════════════════════
+function PasscodeModal({onSuccess,onCancel}){
+  const [val,setVal]=useState(""),[fail,setFail]=useState(false);
+  const PASS="i am a diddy blud and i am proud of it 123";
+  function attempt(){
+    if(val.trim().toLowerCase()===PASS) onSuccess();
+    else{ setFail(true); setVal(""); setTimeout(()=>setFail(false),1800); }
+  }
+  return(
+    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.93)",zIndex:200,display:"flex",alignItems:"center",justifyContent:"center",padding:"24px"}}>
+      <div style={{width:"100%",maxWidth:"480px",background:"#0c0802",border:`1px solid ${fail?"#7a1a06":"#5a3a10"}`,borderRadius:"4px",padding:"28px 24px"}}>
+        <div style={{fontSize:"15px",letterSpacing:"4px",color:"#7a5a20",marginBottom:"4px",textTransform:"uppercase"}}>Organizer Access</div>
+        <div style={{fontSize:"14px",color:"#3a2508",marginBottom:"18px"}}>Enter passcode</div>
+        <input type="password" autoFocus placeholder="Passcode..." value={val}
+          onChange={e=>{setVal(e.target.value);setFail(false);}}
+          onKeyDown={e=>{if(e.key==="Enter")attempt();if(e.key==="Escape")onCancel();}}
+          style={{width:"100%",boxSizing:"border-box",background:"#080501",border:`1px solid ${fail?"#7a1a06":"#3a2a0a"}`,borderRadius:"2px",color:"#c8a96e",padding:"10px 12px",fontSize:"13px",fontFamily:"monospace",outline:"none",marginBottom:"8px"}}/>
+        {fail&&<div style={{fontSize:"15px",color:"#c0392b",letterSpacing:"2px",marginBottom:"8px",fontFamily:"monospace"}}>INCORRECT PASSCODE</div>}
+        <div style={{display:"flex",gap:"8px",marginTop:"4px"}}>
+          <button onClick={attempt} style={{flex:1,background:"transparent",border:"1px solid #5a3a10",color:"#c8a96e",padding:"9px",fontSize:"15px",cursor:"pointer",borderRadius:"2px",letterSpacing:"3px",fontFamily:"monospace"}}>ENTER</button>
+          <button onClick={onCancel} style={{background:"transparent",border:"1px solid #2a1a06",color:"#4a3010",padding:"9px 14px",fontSize:"15px",cursor:"pointer",borderRadius:"2px",fontFamily:"monospace"}}>CANCEL</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// SHARED COMPONENTS
+// ═══════════════════════════════════════════════════════════════════════════════
+function FamilyCircle({tier,size=22}){
+  const col=tc(tier),fam=tierFamily(tier);
+  return(
+    <div style={{width:`${size}px`,height:`${size}px`,borderRadius:"50%",border:`1px solid ${col.text}50`,background:col.bg,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,boxShadow:`0 0 6px ${col.glow}20`}}>
+      <span style={{fontSize:`${Math.round(size*0.62)}px`,fontWeight:"900",color:col.text,fontFamily:"monospace",lineHeight:1}}>{fam}</span>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// REGISTER FORM
+// ═══════════════════════════════════════════════════════════════════════════════
+function RegisterForm({onRegister,existingNames,pending}){
+  const [name,setName]=useState("");
+  const [badgeId,setBadgeId]=useState(BADGES[0].id);
+  const [deaths,setDeaths]=useState("");
+  const [hasStar,setHasStar]=useState(false);
+  const [search,setSearch]=useState("");
+  const [submitted,setSubmitted]=useState(false);
+  const [err,setErr]=useState("");
+  const suppRef=useRef(false);
+  const sorted=useMemo(()=>{
+    const q=search.trim().toLowerCase();
+    const list=q?BADGES.filter(b=>b.label.toLowerCase().includes(q)):BADGES;
+    return [...list].sort((a,b)=>a.label.localeCompare(b.label));
+  },[search]);
+  useEffect(()=>{
+    if(suppRef.current){suppRef.current=false;return;}
+    if(sorted.length>0) setBadgeId(sorted[0].id);
+  },[sorted]);
+  const alreadyPending = pending?.some(p=>p.name.toLowerCase()===name.trim().toLowerCase());
+  function submit(){
+    if(!name.trim()){setErr("Enter a name.");return;}
+    if(existingNames.map(n=>n.toLowerCase()).includes(name.trim().toLowerCase())){setErr("Name already registered.");return;}
+    if(alreadyPending){setErr("Already pending approval.");return;}
+    const badge=BADGES.find(b=>b.id===badgeId);
+    if(!badge){setErr("Select a badge.");return;}
+    const score=calcScore(badge,deaths,hasStar,DEFAULT_FORMULA);
+    onRegister({id:Date.now()+"_"+Math.random(),name:name.trim(),badge,deaths:parseInt(deaths)||0,hasStar,score,approved:false});
+    setSubmitted(true);
+  }
+  const inp={background:"#0d0802",border:"1px solid #3a2a0a",borderRadius:"3px",color:"#c8a96e",padding:"12px 14px",fontSize:"clamp(12px,1.1vw,14px)",outline:"none",width:"100%",boxSizing:"border-box",fontFamily:"monospace"};
+  if(submitted) return(
+    <div style={{textAlign:"center",padding:"28px 10px"}}>
+      <div style={{fontSize:"24px",marginBottom:"10px"}}>⏳</div>
+      <div style={{fontSize:"16px",letterSpacing:"3px",color:"#c8a96e",marginBottom:"6px",textTransform:"uppercase"}}>Request Sent</div>
+      <div style={{fontSize:"14px",color:"#5a4020",lineHeight:1.7}}>Waiting for the organizer to approve your entry. Check back soon.</div>
+    </div>
+  );
+  return(
+    <div>
+      <div style={{fontSize:"14px",color:"#3a2508",marginBottom:"12px",lineHeight:1.7}}>Fill in your details and submit — the organizer will approve your entry.</div>
+      <div style={{marginBottom:"12px"}}>
+        <label style={{display:"block",fontSize:"clamp(13px,1.2vw,15px)",letterSpacing:"3px",color:"#5a4020",marginBottom:"7px",textTransform:"uppercase"}}>Your Username</label>
+        <input value={name} onChange={e=>{setName(e.target.value);setErr("");}} placeholder="Enter name..." style={inp} onKeyDown={e=>e.key==="Enter"&&submit()}/>
+      </div>
+      <div style={{marginBottom:"7px",position:"relative"}}>
+        <input type="text" placeholder="Search badges..." value={search} onChange={e=>setSearch(e.target.value)}
+          style={{...inp,fontSize:"16px",padding:"8px 12px",color:"#8a6a40",background:"#0a0601",border:"1px solid #2a1a06"}}/>
+        {search&&<button onClick={()=>setSearch("")} style={{position:"absolute",right:"10px",top:"50%",transform:"translateY(-50%)",background:"none",border:"none",color:"#5a3a10",cursor:"pointer",fontSize:"14px",padding:0}}>×</button>}
+      </div>
+      <div style={{marginBottom:"12px"}}>
+        <label style={{display:"block",fontSize:"clamp(13px,1.2vw,15px)",letterSpacing:"3px",color:"#5a4020",marginBottom:"7px",textTransform:"uppercase"}}>Best Badge</label>
+        <select value={badgeId} onChange={e=>{suppRef.current=true;setBadgeId(e.target.value);setSearch("");}}
+          style={{...inp,appearance:"none",cursor:"pointer",backgroundImage:"url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='7' viewBox='0 0 10 7'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%237a5a20' stroke-width='1.5' fill='none'/%3E%3C/svg%3E\")",backgroundRepeat:"no-repeat",backgroundPosition:"calc(100% - 12px) center",paddingRight:"28px"}}>
+          {sorted.length===0?<option disabled>No matches</option>:sorted.map(b=><option key={b.id} value={b.id}>{b.label}</option>)}
+        </select>
+      </div>
+      <div style={{marginBottom:"12px"}}>
+        <label style={{display:"block",fontSize:"clamp(13px,1.2vw,15px)",letterSpacing:"3px",color:"#5a4020",marginBottom:"7px",textTransform:"uppercase"}}>Total Deaths</label>
+        <input type="number" min="0" value={deaths} onChange={e=>setDeaths(e.target.value)} placeholder="e.g. 247" style={inp}/>
+      </div>
+      <div style={{marginBottom:"16px"}}>
+        <div onClick={()=>setHasStar(s=>!s)} style={{display:"flex",alignItems:"center",gap:"12px",cursor:"pointer",padding:"9px 12px",border:`1px solid ${hasStar?"#6a4a18":"#1c1206"}`,borderRadius:"2px",background:hasStar?"#110901":"#0c0701",userSelect:"none"}}>
+          <div style={{width:"32px",height:"16px",borderRadius:"8px",background:hasStar?"#6a4a18":"#131008",border:"1px solid #3a2a0a",position:"relative",flexShrink:0}}>
+            <div style={{width:"10px",height:"10px",borderRadius:"50%",background:hasStar?"#e8c070":"#281808",position:"absolute",top:"2px",left:hasStar?"18px":"2px",transition:"left 0.18s"}}/>
+          </div>
+          <span style={{fontSize:"16px",color:hasStar?"#c8a96e":"#3a2810"}}>{hasStar?"★ Achievement Star":"☆ No star"}</span>
+        </div>
+      </div>
+      {err&&<div style={{fontSize:"15px",color:"#c0392b",marginBottom:"10px",fontFamily:"monospace"}}>{err}</div>}
+      <button onClick={submit} style={{width:"100%",padding:"11px",background:"transparent",border:"1px solid #7a5a20",color:"#c8a96e",fontSize:"16px",letterSpacing:"4px",textTransform:"uppercase",cursor:"pointer",borderRadius:"2px",fontFamily:"monospace"}}
+        onMouseEnter={e=>e.target.style.background="#110901"} onMouseLeave={e=>e.target.style.background="transparent"}>
+        Submit for Approval
+      </button>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// GROUP TABLE
+// ═══════════════════════════════════════════════════════════════════════════════
+function GroupTable({players,schedule}){
+  const table=computeGroupTable(players,schedule);
+  const th={fontSize:"clamp(12px,1.1vw,14px)",color:"#3a2508",letterSpacing:"2px",textTransform:"uppercase",padding:"6px 7px",textAlign:"center",borderBottom:"1px solid #1a1206",whiteSpace:"nowrap"};
+  const td={fontSize:"clamp(13px,1.2vw,15px)",fontFamily:"monospace",color:"#c8a96e",padding:"7px 8px",textAlign:"center",borderBottom:"1px solid #110a02"};
+  return(
+    <div style={{overflowX:"auto",marginBottom:"14px"}}>
+      <table style={{width:"100%",borderCollapse:"collapse"}}>
+        <thead>
+          <tr>
+            <th style={{...th,textAlign:"left"}}>#</th>
+            <th style={{...th,textAlign:"left",minWidth:"110px"}}>Player</th>
+            <th style={th}>P</th><th style={th}>W</th><th style={th}>L</th>
+            <th style={th}>PF</th><th style={th}>PA</th><th style={th}>+/-</th>
+          </tr>
+        </thead>
+        <tbody>
+          {table.map((p,i)=>{
+            const adv=i<2,diff=p.pf-p.pa,col=tc(p.badge?.tier||"P1");
+            return(
+              <tr key={p.id} style={{background:adv?"#080f03":"transparent",animation:`drawSweep ${0.1+i*0.08}s ease both`}}>
+                <td style={{...td,color:adv?"#6a9a20":"#3a2508",textAlign:"left",fontSize:"14px"}}>{i+1}{adv?" ✓":""}</td>
+                <td style={{...td,textAlign:"left"}}>
+                  <div style={{display:"flex",alignItems:"center",gap:"5px"}}>
+                    <FamilyCircle tier={p.badge?.tier||"P1"} size={28}/>
+                    <div>
+                      <div style={{fontSize:"15px",color:"#c8a96e",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:"80px"}}>{p.name}</div>
+                      <div style={{fontSize:"11px",color:"#3a2508"}}>{p.badge?.tier}</div>
+                    </div>
+                  </div>
+                </td>
+                <td style={td}>{p.played}</td>
+                <td style={{...td,color:"#80c040",fontWeight:"bold"}}>{p.w}</td>
+                <td style={{...td,color:"#c04030"}}>{p.l}</td>
+                <td style={td}>{p.pf}</td><td style={td}>{p.pa}</td>
+                <td style={{...td,color:diff>0?"#80c040":diff<0?"#c04030":"#c8a96e",fontWeight:"bold"}}>{diff>0?"+":""}{diff}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <div style={{fontSize:"11px",color:"#2a1a06",marginTop:"3px"}}>P W L PF=Points For PA=Points Against  ✓=advances</div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// GROUP SCHEDULE
+// ═══════════════════════════════════════════════════════════════════════════════
+function GroupSchedule({players,schedule,onResult,isOrg}){
+  const [editing,setEditing]=useState(null);
+  const [pf1,setPf1]=useState(""),[pf2,setPf2]=useState("");
+  const [winner,setWinner]=useState(null); // "p1" | "p2"
+  const pm=Object.fromEntries(players.map(p=>[p.id,p]));
+  const rounds=[...new Set(schedule.map(m=>m.round))].sort((a,b)=>a-b);
+
+  function startEdit(m){
+    setEditing(m.id);
+    setPf1(m.p1Points??""); setPf2(m.p2Points??"");
+    setWinner(m.p1Win?"p1":m.p2Win?"p2":null);
+  }
+  function saveResult(m){
+    onResult(m.id,winner,pf1,pf2);
+    setEditing(null);
+  }
+  return(
+    <div>
+      {rounds.map(r=>(
+        <div key={r} style={{marginBottom:"10px"}}>
+          <div style={{fontSize:"12px",letterSpacing:"3px",color:"#5a4020",marginBottom:"5px",textTransform:"uppercase"}}>Round {r}</div>
+          {schedule.filter(m=>m.round===r).map(m=>{
+            const p1=pm[m.p1Id],p2=pm[m.p2Id];
+            const done=m.p1Win!==null||m.p2Win!==null;
+            const isEd=editing===m.id;
+            const winnerName=done?(m.p1Win?p1?.name:p2?.name):null;
+            return(
+              <div key={m.id} style={{background:"#0a0601",border:`1px solid ${done?"#2a3a10":"#1a1206"}`,borderRadius:"2px",padding:"7px 9px",marginBottom:"4px"}}>
+                <div style={{display:"flex",alignItems:"center",gap:"6px"}}>
+                  <div style={{flex:1,display:"flex",alignItems:"center",gap:"5px",minWidth:0}}>
+                    <FamilyCircle tier={p1?.badge?.tier||"P1"} size={17}/>
+                    <span style={{fontSize:"16px",color:done&&m.p1Win?"#c8d080":"#c8a96e",fontWeight:done&&m.p1Win?"bold":"normal",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p1?.name||"?"}</span>
+                  </div>
+                  <div style={{flexShrink:0,textAlign:"center",minWidth:"54px"}}>
+                    {done
+                      ? <span style={{fontFamily:"monospace",fontSize:"16px",fontWeight:"900",color:"#c8a96e"}}>{m.p1Points??"-"} – {m.p2Points??"-"}</span>
+                      : <span style={{fontSize:"14px",color:"#2a1a06"}}>vs</span>}
+                  </div>
+                  <div style={{flex:1,display:"flex",alignItems:"center",gap:"5px",justifyContent:"flex-end",minWidth:0}}>
+                    <span style={{fontSize:"16px",color:done&&m.p2Win?"#c8d080":"#c8a96e",fontWeight:done&&m.p2Win?"bold":"normal",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",textAlign:"right"}}>{p2?.name||"?"}</span>
+                    <FamilyCircle tier={p2?.badge?.tier||"P1"} size={17}/>
+                  </div>
+                  {isOrg&&<button onClick={()=>isEd?setEditing(null):startEdit(m)} style={{background:"none",border:"1px solid #2a1a06",color:"#5a4020",cursor:"pointer",fontSize:"13px",padding:"3px 6px",borderRadius:"2px",fontFamily:"monospace",flexShrink:0}}>{isEd?"✕":"+"}</button>}
+                </div>
+                {isEd&&(
+                  <div style={{marginTop:"8px",paddingTop:"8px",borderTop:"1px solid #1a1206"}}>
+                    <div style={{fontSize:"13px",color:"#5a4020",letterSpacing:"2px",marginBottom:"6px",textTransform:"uppercase"}}>Winner (required)</div>
+                    <div style={{display:"flex",gap:"6px",marginBottom:"8px"}}>
+                      {[["p1",p1?.name],["p2",p2?.name]].map(([key,nm])=>(
+                        <button key={key} onClick={()=>setWinner(key)}
+                          style={{flex:1,padding:"6px",background:winner===key?"#1a2a06":"transparent",border:`1px solid ${winner===key?"#6a9a20":"#2a1a06"}`,color:winner===key?"#c8d080":"#5a4020",fontSize:"15px",cursor:"pointer",borderRadius:"2px",fontFamily:"monospace",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
+                          {winner===key?"✓ ":""}{nm}
+                        </button>
+                      ))}
+                    </div>
+                    <div style={{fontSize:"13px",color:"#3a2508",letterSpacing:"2px",marginBottom:"6px",textTransform:"uppercase"}}>Points scored (optional tiebreaker)</div>
+                    <div style={{display:"flex",alignItems:"center",gap:"6px",marginBottom:"8px"}}>
+                      <input type="number" min="0" value={pf1} onChange={e=>setPf1(e.target.value)} placeholder={p1?.name||"P1"}
+                        style={{flex:1,minWidth:0,width:0,background:"#080501",border:"1px solid #3a2a0a",borderRadius:"2px",color:"#c8a96e",padding:"5px 7px",fontSize:"16px",fontFamily:"monospace",outline:"none"}}/>
+                      <span style={{color:"#3a2508",fontSize:"15px"}}>–</span>
+                      <input type="number" min="0" value={pf2} onChange={e=>setPf2(e.target.value)} placeholder={p2?.name||"P2"}
+                        style={{flex:1,minWidth:0,width:0,background:"#080501",border:"1px solid #3a2a0a",borderRadius:"2px",color:"#c8a96e",padding:"5px 7px",fontSize:"16px",fontFamily:"monospace",outline:"none"}}/>
+                    </div>
+                    <button onClick={()=>saveResult(m)} disabled={!winner}
+                      style={{width:"100%",padding:"7px",background:"transparent",border:`1px solid ${winner?"#5a3a10":"#1a1206"}`,color:winner?"#c8a96e":"#2a1a06",fontSize:"14px",cursor:winner?"pointer":"default",borderRadius:"2px",letterSpacing:"2px",fontFamily:"monospace"}}>
+                      SAVE
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PLAYOFF MATCH BOX
+// ═══════════════════════════════════════════════════════════════════════════════
+function PlayoffMatch({match,label,onSetWinner,isOrg}){
+  if(!match) return null;
+  const {p1,p2,games=[],wins1,wins2,done,winner,bo=3,bracket}=match;
+  const need=neededToWin(bo);
+  const maxGames=bo;
+  const borderCol=done?"#3a5a10":bracket==="losers"?"#3a1a0a":bracket==="grand"?"#6a5010":"#2a1a06";
+  const bgCol=done?"#090e03":bracket==="losers"?"#0b0603":bracket==="grand"?"#0d0b02":"#0b0801";
+  return(
+    <div className="match-card" style={{background:bgCol,border:`1px solid ${borderCol}`,borderRadius:"4px",padding:"12px 14px",animation:"cardReveal 0.3s ease both"}}>
+      {/* Label row */}
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:"10px"}}>
+        <span style={{fontSize:"12px",letterSpacing:"2px",color:bracket==="losers"?"#8a3820":bracket==="grand"?"#c8a020":"#6a5020",textTransform:"uppercase"}}>{label}</span>
+        {bo>1&&<span style={{fontSize:"11px",color:"#3a2508",fontFamily:"monospace",background:"#0a0601",padding:"2px 6px",borderRadius:"2px"}}>BO{bo}</span>}
+      </div>
+      {/* Players */}
+      {[{p:p1,w:wins1,side:"p1"},{p:p2,w:wins2,side:"p2"}].map(({p,w,side},pi)=>{
+        const isW=done&&winner?.id===p?.id;
+        const isL=done&&winner&&winner.id!==p?.id;
+        const col=tc(p?.badge?.tier||"P1");
+        return(
+          <div key={side} style={{display:"flex",alignItems:"center",gap:"8px",padding:"6px 0",opacity:isL?0.4:1,borderTop:pi===1?"1px solid #1a1206":"none"}}>
+            {p
+              ? <><FamilyCircle tier={p.badge?.tier||"P1"} size={22}/>
+                  <div style={{flex:1,minWidth:0}}>
+                    <div style={{fontSize:"15px",fontWeight:isW?"900":"normal",color:isW?"#d8e060":"#c8a96e",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.name}</div>
+                    <div style={{fontSize:"11px",color:"#3a2508"}}>{p.badge?.tier}</div>
+                  </div>
+                  <div style={{fontFamily:"monospace",fontSize:"22px",fontWeight:"900",color:isW?"#d8e060":col.text,minWidth:"24px",textAlign:"right"}}>{w}</div>
+                  {isW&&<span style={{fontSize:"16px",color:"#80c040",marginLeft:"2px"}}>✓</span>}
+                </>
+              : <div style={{flex:1,fontSize:"14px",color:"#2a1a06",fontStyle:"italic"}}>TBD</div>
+            }
+          </div>
+        );
+      })}
+      {/* Game buttons — only show when match is playable */}
+      {(p1&&p2)&&(
+        <div style={{marginTop:"10px",display:"flex",gap:"5px",flexWrap:"wrap"}}>
+          {Array.from({length:maxGames},(_,gi)=>{
+            const g=games[gi];
+            const played=g!==undefined;
+            const canPlay=isOrg&&!done&&!played&&gi===games.length;
+            const over=(wins1>=need||wins2>=need)&&!played;
+            if(over) return null;
+            return(
+              <div key={gi} style={{flex:"0 0 auto"}}>
+                {played?(
+                  <div style={{padding:"5px 10px",background:"#0d1204",border:"1px solid #2a4010",borderRadius:"3px",textAlign:"center",minWidth:"50px"}}>
+                    <div style={{fontSize:"10px",color:"#3a5010",marginBottom:"2px",letterSpacing:"1px"}}>G{gi+1}</div>
+                    <div style={{fontSize:"13px",color:"#80c040",fontFamily:"monospace",fontWeight:"bold"}}>{g==="p1"?p1?.name?.slice(0,7):p2?.name?.slice(0,7)}</div>
+                  </div>
+                ):canPlay?(
+                  <div style={{background:"#090e03",border:"1px solid #2a3a10",borderRadius:"3px",padding:"5px 7px",minWidth:"80px"}}>
+                    <div style={{fontSize:"10px",color:"#3a5010",marginBottom:"5px",textAlign:"center",letterSpacing:"1px"}}>G{gi+1}</div>
+                    <div style={{display:"flex",gap:"4px"}}>
+                      <button onClick={()=>onSetWinner(match.id,gi,"p1")}
+                        style={{flex:1,background:"#0a0f03",border:"1px solid #3a4a10",color:"#c8d060",fontSize:"12px",padding:"5px 4px",cursor:"pointer",borderRadius:"2px",fontFamily:"monospace",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",fontWeight:"bold"}}>
+                        {p1?.name?.slice(0,6)||"P1"}
+                      </button>
+                      <button onClick={()=>onSetWinner(match.id,gi,"p2")}
+                        style={{flex:1,background:"#0a0f03",border:"1px solid #3a4a10",color:"#c8d060",fontSize:"12px",padding:"5px 4px",cursor:"pointer",borderRadius:"2px",fontFamily:"monospace",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",fontWeight:"bold"}}>
+                        {p2?.name?.slice(0,6)||"P2"}
+                      </button>
+                    </div>
+                  </div>
+                ):(
+                  <div style={{padding:"5px 10px",background:"#080601",border:"1px solid #181006",borderRadius:"3px",textAlign:"center",minWidth:"50px"}}>
+                    <div style={{fontSize:"10px",color:"#1a1006",marginBottom:"2px"}}>G{gi+1}</div>
+                    <div style={{fontSize:"13px",color:"#1a1006"}}>—</div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BRACKET RENDERING — fixed SLOT_H per match, SVG connectors
+// ─────────────────────────────────────────────────────────────────────────────
+// SLOT_H must be >= card height. Card = 2 player rows ~26px each + picker row ~28px
+// + games row ~22px + padding = ~130px minimum. Keep generous so cards never clip.
+const SLOT_H  = 130; // px — one match slot (used for SVG connector Y calcs)
+const COL_W   = 240; // match card column width
+const CONN_W  = 36;  // connector SVG width
+const LBL_H   = 38;  // label row height
+
+function BracketCard({ match, onSetWinner, isOrg }) {
+  if (!match) return (
+    <div style={{border:'1px dashed #1e1206',borderRadius:3,padding:'18px 8px',
+      display:'flex',alignItems:'center',justifyContent:'center',background:'#070601'}}>
+      <span style={{fontSize:12,color:'#2a1a06',fontFamily:'monospace'}}>TBD</span>
+    </div>
+  );
+  const { p1, p2, wins1=0, wins2=0, done, winner, bo=1, games=[], bracket:br } = match;
+  const bc = done?'#3a5a10': br==='losers'?'#3a1a08': br==='grand'?'#7a5a10':'#2a1a06';
+  const bg = done?'#080e03': br==='grand'?'#0d0b02':'#0b0801';
+  return (
+    <div style={{border:`1px solid ${bc}`,borderRadius:3,background:bg,
+      fontFamily:'monospace',overflow:'hidden',fontSize:13}}>
+      {[{p:p1,w:wins1,side:'p1'},{p:p2,w:wins2,side:'p2'}].map(({p,w,side},pi)=>{
+        const isW=done&&winner?.id===p?.id, isL=done&&!!winner&&winner?.id!==p?.id;
+        const col=tc(p?.badge?.tier||'P1');
+        return (
+          <div key={side} style={{display:'flex',alignItems:'center',gap:6,padding:'6px 9px',
+            borderTop:pi===1?`1px solid ${bc}`:'none',
+            opacity:isL?0.38:1, background:isW?'#0d1504':'transparent'}}>
+            {p ? <>
+              <FamilyCircle tier={p.badge?.tier||'P1'} size={20}/>
+              <span style={{flex:1,fontSize:13,overflow:'hidden',textOverflow:'ellipsis',
+                whiteSpace:'nowrap',color:isW?'#d8e060':'#c8a96e',fontWeight:isW?900:400}}>
+                {p.name}
+              </span>
+              {bo>1&&<span style={{fontSize:14,fontWeight:900,minWidth:16,textAlign:'right',
+                color:isW?'#d8e060':col.text}}>{w}</span>}
+              {isW&&<span style={{fontSize:12,color:'#80c040',marginLeft:3}}>✓</span>}
+            </> : <span style={{flex:1,fontSize:12,color:'#2a1a06',fontStyle:'italic'}}>TBD</span>}
+          </div>
+        );
+      })}
+      {isOrg&&!done&&p1&&p2&&(
+        <div style={{display:'flex',gap:4,padding:'5px 9px',borderTop:`1px solid ${bc}`,
+          background:'#090a03',alignItems:'center'}}>
+          <span style={{fontSize:10,color:'#3a5010',flexShrink:0,marginRight:1}}>
+            G{games.length+1}{bo>1?` BO${bo}`:''}:
+          </span>
+          <button onClick={()=>onSetWinner(match.id,games.length,'p1')}
+            style={{flex:1,background:'#0a0f03',border:'1px solid #2a4010',color:'#c8d060',
+              fontSize:11,padding:'3px 6px',cursor:'pointer',borderRadius:2,
+              fontFamily:'monospace',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+            {p1.name?.slice(0,12)}
+          </button>
+          <button onClick={()=>onSetWinner(match.id,games.length,'p2')}
+            style={{flex:1,background:'#0a0f03',border:'1px solid #2a4010',color:'#c8d060',
+              fontSize:11,padding:'3px 6px',cursor:'pointer',borderRadius:2,
+              fontFamily:'monospace',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+            {p2.name?.slice(0,12)}
+          </button>
+        </div>
+      )}
+      {games.length>0&&(
+        <div style={{display:'flex',flexWrap:'wrap',gap:3,padding:'3px 8px',
+          borderTop:'1px solid #141006',background:'#070801'}}>
+          {games.map((g,gi)=>(
+            <span key={gi} style={{fontSize:10,color:'#3a5010',background:'#0c1003',
+              padding:'1px 4px',borderRadius:2}}>
+              G{gi+1}:{g==='p1'?p1?.name?.slice(0,4):p2?.name?.slice(0,4)}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// One column: fixed-height label + N match slots
+function BracketCol({ matches, label, labelColor, onSetWinner, isOrg, slotH, isNew }) {
+  const sh = slotH || SLOT_H;
+  return (
+    <div className={isNew ? 'bracket-new-col' : ''} style={{flexShrink:0, width:COL_W}}>
+      <div style={{height:LBL_H, display:'flex', alignItems:'flex-end', paddingBottom:5,
+        fontSize:11, letterSpacing:'2px', textTransform:'uppercase', whiteSpace:'nowrap',
+        color:labelColor||'#7a5a20', borderBottom:`1px solid ${labelColor||'#7a5a20'}40`,
+        marginBottom:0}}>
+        {label}
+      </div>
+      {matches.map((m,mi)=>(
+        <div key={m?.id||mi} style={{
+          height:sh, display:'flex', flexDirection:'column', justifyContent:'center',
+          boxSizing:'border-box', paddingTop:6, paddingBottom:6}}>
+          <div className={isNew ? 'bracket-new-card' : ''}
+            style={{animationDelay: isNew ? `${mi * 60}ms` : '0ms'}}>
+            <BracketCard match={m} onSetWinner={onSetWinner} isOrg={isOrg}/>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// SVG connector strip between two adjacent bracket columns
+// same count → dashed straight lines (LB feed rounds, 1:1 pass-through)
+// left > right → standard merge elbows (pairs combine into one)
+function BracketConn({ leftN, rightN, baseSlotH }) {
+  if (!leftN || !rightN) return null;
+  const sh = baseSlotH || SLOT_H;
+  const same = leftN === rightN;
+  const svgH = leftN * sh;
+  const lc   = '#4a3010';
+  const elems = [];
+
+  if (same) {
+    for (let i=0; i<leftN; i++) {
+      const y = i * sh + sh / 2;
+      elems.push(
+        <line key={i} x1={0} y1={y} x2={CONN_W} y2={y}
+          stroke={lc} strokeWidth={1.5} strokeDasharray="5 3"/>
+      );
+    }
+  } else {
+    const ratio = leftN / rightN;
+    for (let ri=0; ri<rightN; ri++) {
+      const topY = (ri * ratio + 0.5) * sh;
+      const botY = ((ri + 1) * ratio - 0.5) * sh;
+      const midY = (topY + botY) / 2;
+      const vx   = Math.round(CONN_W * 0.5);
+      elems.push(
+        <g key={ri} stroke={lc} strokeWidth={1.5} fill="none">
+          <line x1={0}      y1={topY} x2={vx}     y2={topY}/>
+          <line x1={0}      y1={botY} x2={vx}     y2={botY}/>
+          <line x1={vx}     y1={topY} x2={vx}     y2={botY}/>
+          <line x1={vx}     y1={midY} x2={CONN_W} y2={midY}/>
+        </g>
+      );
+    }
+  }
+
+  return (
+    <div style={{flexShrink:0, width:CONN_W, display:'flex', flexDirection:'column'}}>
+      <div style={{height:LBL_H, flexShrink:0}}/>
+      <svg width={CONN_W} height={svgH} style={{display:'block', overflow:'visible'}}>
+        {elems}
+      </svg>
+    </div>
+  );
+}
+
+// ── Normal bracket ──────────────────────────────────────────────────────────
+function NormalBracket({ bracket, onSetWinner, isOrg }) {
+  if (!bracket?.rounds) return null;
+  const { rounds, thirdPlace, final, champion } = bracket;
+  const firstRoundCount = rounds[0]?.length || 1;
+
+  // Track which round indices and special sections have already been seen
+  // so we only animate them on first appearance.
+  const seenRounds = useRef(new Set());
+  const seenFinal  = useRef(false);
+  const seenThird  = useRef(false);
+
+  const getRoundLabel = (matchCount) => {
+    if (matchCount >= 8) return 'Round of 16';
+    if (matchCount >= 4) return 'Quarter-Finals';
+    if (matchCount >= 2) return 'Semi-Finals';
+    return 'Final';
+  };
+
+  return (
+    <div>
+      <div style={{display:'flex',overflowX:'auto',paddingBottom:16,alignItems:'flex-start'}}>
+        {rounds.map((round,ri)=>{
+          const slotH = Math.max(SLOT_H, (firstRoundCount / round.length) * SLOT_H);
+          const isNew = !seenRounds.current.has(ri);
+          if (isNew) seenRounds.current.add(ri);
+          return (
+            <React.Fragment key={ri}>
+              {ri>0&&<BracketConn leftN={rounds[ri-1].length} rightN={round.length}
+                baseSlotH={Math.max(SLOT_H,(firstRoundCount/rounds[ri-1].length)*SLOT_H)}/>}
+              <BracketCol matches={round} label={getRoundLabel(round.length)} labelColor="#9a7030"
+                onSetWinner={onSetWinner} isOrg={isOrg} slotH={slotH} isNew={isNew}/>
+            </React.Fragment>
+          );
+        })}
+        {final&&(()=>{
+          const isNew = !seenFinal.current;
+          if (isNew) seenFinal.current = true;
+          return (<>
+            <BracketConn leftN={rounds[rounds.length-1].length} rightN={1}
+              baseSlotH={Math.max(SLOT_H,(firstRoundCount/rounds[rounds.length-1].length)*SLOT_H)}/>
+            <BracketCol matches={[final]} label="Grand Final" labelColor="#e8c070"
+              onSetWinner={onSetWinner} isOrg={isOrg} slotH={firstRoundCount * SLOT_H} isNew={isNew}/>
+          </>);
+        })()}
+      </div>
+      {thirdPlace&&(()=>{
+        const isNew = !seenThird.current;
+        if (isNew) seenThird.current = true;
+        return (
+          <div className={isNew ? 'bracket-new-col' : ''} style={{marginTop:14,maxWidth:COL_W}}>
+            <div style={{fontSize:11,letterSpacing:'2px',color:'#708030',marginBottom:6,
+              textTransform:'uppercase',borderBottom:'1px solid #70803028',paddingBottom:4}}>
+              3rd Place
+            </div>
+            <BracketCard match={thirdPlace} onSetWinner={onSetWinner} isOrg={isOrg}/>
+          </div>
+        );
+      })()}
+      {champion&&<ChampionBanner player={champion}/>}
+    </div>
+  );
+}
+
+// ── Double-elim bracket ─────────────────────────────────────────────────────
+function DoubleElimBracket({ bracket, onSetWinner, isOrg }) {
+  if (!bracket) return null;
+  const { wMatches=[], lMatches=[], grandFinal, grandFinalReset, grandFinalReset2, champion } = bracket;
+  const wRounds = [...new Set(wMatches.map(m=>m.round||1))].sort((a,b)=>a-b);
+  const lRounds = [...new Set(lMatches.map(m=>m.round||1))].sort((a,b)=>a-b);
+  const rm = (arr,r) => arr.filter(m=>(m.round||1)===r);
+  const wFirstCount = wRounds.length ? rm(wMatches,wRounds[0]).length : 1;
+  const lMaxCount = lRounds.length ? Math.max(...lRounds.map(lr=>rm(lMatches,lr).length)) : 1;
+  const wLastSlotH = Math.max(SLOT_H, (wFirstCount / 1) * SLOT_H);
+  const lLastSlotH = Math.max(SLOT_H, (lMaxCount / 1) * SLOT_H);
+  const GF_CONN_W = 48;
+
+  // Track which columns have already been rendered so only new ones animate
+  const seenWB  = useRef(new Set());
+  const seenLB  = useRef(new Set());
+  const seenGF  = useRef(false);
+  const seenReset = useRef(false);
+
+  // A column is "new" only if it has at least one match with both players filled
+  // (i.e. it actually became playable this update). Round 1 is always pre-seen.
+  const isColNew = (matches, seenSet, key) => {
+    const populated = matches.some(m => m.p1 && m.p2);
+    if (!seenSet.has(key)) {
+      if (populated) { seenSet.add(key); return true; }
+      return false;
+    }
+    return false;
+  };
+
+  return (
+    <div>
+      {/* ── Winners Bracket ── */}
+      <div style={{fontSize:12,letterSpacing:'3px',color:'#5a9a30',marginBottom:6,textTransform:'uppercase'}}>
+        Winners Bracket
+      </div>
+      <div style={{display:'flex',overflowX:'auto',paddingBottom:4,alignItems:'flex-start',marginBottom:0}}>
+        {wRounds.map((r,ri)=>{
+          const ms=rm(wMatches,r), prev=ri>0?rm(wMatches,wRounds[ri-1]):null;
+          const prevSlotH = prev ? Math.max(SLOT_H,(wFirstCount/prev.length)*SLOT_H) : SLOT_H;
+          const slotH = Math.max(SLOT_H,(wFirstCount/ms.length)*SLOT_H);
+          const isNew = ri===0 ? (seenWB.current.add(r), false) : isColNew(ms, seenWB.current, r);
+          return (
+            <React.Fragment key={r}>
+              {prev&&<BracketConn leftN={prev.length} rightN={ms.length} baseSlotH={prevSlotH}/>}
+              <BracketCol matches={ms} label={`WB R${r}`} labelColor="#4a8a20"
+                onSetWinner={onSetWinner} isOrg={isOrg} slotH={slotH} isNew={isNew}/>
+            </React.Fragment>
+          );
+        })}
+        {/* GF connector + Grand Final column */}
+        {grandFinal&&(()=>{
+          const gfPopulated = grandFinal.p1 && grandFinal.p2;
+          const isNewGF = !seenGF.current && gfPopulated;
+          if (gfPopulated) seenGF.current = true;
+          return (<>
+            <div style={{flexShrink:0,width:GF_CONN_W,display:'flex',flexDirection:'column'}}>
+              <div style={{height:LBL_H,flexShrink:0}}/>
+              <svg width={GF_CONN_W} height={wLastSlotH} style={{display:'block',overflow:'visible'}}>
+                <line x1={0} y1={wLastSlotH/2} x2={GF_CONN_W} y2={wLastSlotH/2}
+                  stroke="#c8a020" strokeWidth={1.5} strokeDasharray="6 3"/>
+              </svg>
+            </div>
+            <div className={isNewGF ? 'bracket-gf-appear' : ''}>
+              <BracketCol
+                matches={[{...grandFinal,bracket:'grand'}]}
+                label="Grand Final" labelColor="#e8c070"
+                onSetWinner={onSetWinner} isOrg={isOrg} slotH={wLastSlotH}/>
+            </div>
+            {/* GF Reset */}
+            {grandFinalReset&&(()=>{
+              const isNewReset = !seenReset.current;
+              if (isNewReset) seenReset.current = true;
+              return (<>
+                <div style={{flexShrink:0,width:GF_CONN_W,display:'flex',flexDirection:'column'}}>
+                  <div style={{height:LBL_H,flexShrink:0}}/>
+                  <svg width={GF_CONN_W} height={wLastSlotH} style={{display:'block',overflow:'visible'}}>
+                    <line x1={0} y1={wLastSlotH/2} x2={GF_CONN_W} y2={wLastSlotH/2}
+                      stroke="#c8a020" strokeWidth={1.5} strokeDasharray="6 3"/>
+                    <circle cx={GF_CONN_W/2} cy={wLastSlotH/2} r={4} fill="#c8a020" opacity={0.7}/>
+                  </svg>
+                </div>
+                <div className={isNewReset ? 'bracket-gf-appear' : ''}>
+                  <BracketCol
+                    matches={[grandFinalReset2
+                      ? {...grandFinalReset2,bracket:'grand'}
+                      : {id:'gf_reset_tbd',p1:null,p2:null,wins1:0,wins2:0,games:[],done:false,winner:null,loser:null,bo:1,bracket:'grand'}
+                    ]}
+                    label="⚡ Reset" labelColor="#c08020"
+                    onSetWinner={onSetWinner} isOrg={isOrg} slotH={wLastSlotH}/>
+                </div>
+              </>);
+            })()}
+          </>);
+        })()}
+      </div>
+
+      {/* ── Losers Bracket ── */}
+      {lMatches.length>0&&<>
+        <div style={{height:1,background:'#1a1206',margin:'8px 0'}}/>
+        <div style={{fontSize:12,letterSpacing:'3px',color:'#9a4020',marginBottom:6,textTransform:'uppercase'}}>
+          Losers Bracket
+        </div>
+        <div style={{display:'flex',overflowX:'auto',paddingBottom:10,alignItems:'flex-start',marginBottom:18}}>
+          {lRounds.map((r,ri)=>{
+            const ms=rm(lMatches,r), prev=ri>0?rm(lMatches,lRounds[ri-1]):null;
+            const leftN=prev?prev.length:null, rightN=ms.length;
+            const slotH = Math.max(SLOT_H,(lMaxCount/ms.length)*SLOT_H);
+            const prevSlotH = prev ? Math.max(SLOT_H,(lMaxCount/prev.length)*SLOT_H) : SLOT_H;
+            const isNew = ri===0 ? (seenLB.current.add(r), false) : isColNew(ms, seenLB.current, r);
+            return (
+              <React.Fragment key={r}>
+                {prev&&<BracketConn leftN={leftN} rightN={rightN} baseSlotH={prevSlotH}/>}
+                <BracketCol matches={ms.map(m=>({...m,bracket:'losers'}))}
+                  label={`LB R${r}`} labelColor="#7a3010"
+                  onSetWinner={onSetWinner} isOrg={isOrg} slotH={slotH} isNew={isNew}/>
+              </React.Fragment>
+            );
+          })}
+          {grandFinal&&<>
+            <div style={{flexShrink:0,width:GF_CONN_W,display:'flex',flexDirection:'column'}}>
+              <div style={{height:LBL_H,flexShrink:0}}/>
+              <svg width={GF_CONN_W} height={lLastSlotH} style={{display:'block',overflow:'visible'}}>
+                <line x1={0} y1={lLastSlotH/2} x2={GF_CONN_W} y2={lLastSlotH/2}
+                  stroke="#9a4020" strokeWidth={1.5} strokeDasharray="6 3"/>
+                <text x={GF_CONN_W-4} y={lLastSlotH/2-5} textAnchor="end"
+                  fontSize={9} fill="#7a3010" fontFamily="monospace">→ GF</text>
+              </svg>
+            </div>
+          </>}
+        </div>
+      </>}
+
+      {champion&&<ChampionBanner player={champion}/>}
+    </div>
+  );
+}
+// ═══════════════════════════════════════════════════════════════════════════════
+// HALL OF FAME
+// ═══════════════════════════════════════════════════════════════════════════════
+const DEFAULT_HOF = [
+  {edition:1,editionName:"Edition 1",champion:"Boss",notes:"Runner-up: Aufstrebender_V"},
+  {edition:2,editionName:"Edition 2",champion:"Aufstrebender_V",notes:"Runner-up: Boss"},
+];
+
+function HallOfFame({entries,isOrg,onSave}){
+  const [editing,setEditing]=useState(false);
+  const [draft,setDraft]=useState(null);
+
+  const list = entries.length>0 ? entries : DEFAULT_HOF;
+
+  function startEdit(){
+    setDraft(list.map(e=>({...e})));
+    setEditing(true);
+  }
+  async function save(){
+    await onSave(draft);
+    setEditing(false);
+  }
+  function addEdition(){
+    const next=Math.max(0,...draft.map(e=>e.edition||0))+1;
+    setDraft([...draft,{edition:next,champion:"",notes:""}]);
+  }
+  function removeEdition(i){ setDraft(d=>d.filter((_,j)=>j!==i)); }
+
+  const inpStyle={background:"#080501",border:"1px solid #3a2a0a",borderRadius:"2px",color:"#c8a96e",padding:"5px 8px",fontSize:"16px",fontFamily:"monospace",outline:"none",flex:1};
+
+  return(
+    <div>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:"14px"}}>
+        <div>
+          <div style={{fontSize:"15px",letterSpacing:"4px",color:"#c8a96e",textTransform:"uppercase"}}>Hall of Fame</div>
+          <div style={{fontSize:"13px",color:"#3a2508",marginTop:"2px"}}>Tournament champions through the ages</div>
+        </div>
+        {isOrg&&!editing&&<button onClick={startEdit} style={{background:"transparent",border:"1px solid #3a2a0a",color:"#7a5a20",padding:"5px 10px",fontSize:"14px",cursor:"pointer",borderRadius:"2px",letterSpacing:"2px",fontFamily:"monospace"}}>EDIT</button>}
+        {isOrg&&editing&&(
+          <div style={{display:"flex",gap:"6px"}}>
+            <button onClick={save} style={{background:"transparent",border:"1px solid #5a7a10",color:"#80c040",padding:"5px 10px",fontSize:"14px",cursor:"pointer",borderRadius:"2px",fontFamily:"monospace"}}>SAVE</button>
+            <button onClick={()=>setEditing(false)} style={{background:"transparent",border:"1px solid #2a1a06",color:"#4a3010",padding:"5px 8px",fontSize:"14px",cursor:"pointer",borderRadius:"2px",fontFamily:"monospace"}}>CANCEL</button>
+          </div>
+        )}
+      </div>
+
+      {!editing?(
+        <div>
+          {list.map((e,i)=>(
+            <div key={i} style={{background:"#0c0901",border:"1px solid #2a1a06",borderRadius:"3px",padding:"10px 12px",marginBottom:"6px",animation:`drawSweep ${0.1+i*0.07}s ease both`}}>
+              <div style={{display:"flex",alignItems:"center",gap:"10px"}}>
+                <div style={{width:"32px",height:"32px",borderRadius:"50%",background:"#161006",border:"1px solid #4a3a10",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>
+                  <span style={{fontSize:"15px",fontWeight:"900",color:"#c8a040",fontFamily:"monospace"}}>{e.edition}</span>
+                </div>
+                <div style={{flex:1,minWidth:0}}>
+                  <div style={{fontSize:"13px",letterSpacing:"3px",color:"#5a4020",marginBottom:"3px",textTransform:"uppercase"}}>{e.editionName||`Edition ${e.edition}`}</div>
+                  {e.champion
+                    ? <div style={{fontSize:"15px",fontWeight:"900",color:"#c8e040",fontFamily:"monospace",textShadow:"0 0 16px #a0c03040",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>🏆 {e.champion}</div>
+                    : <div style={{fontSize:"16px",color:"#2a1a06",fontStyle:"italic"}}>— no champion recorded —</div>}
+                  {e.notes&&<div style={{fontSize:"14px",color:"#5a4020",marginTop:"3px",lineHeight:1.5}}>{e.notes}</div>}
+                </div>
+              </div>
+            </div>
+          ))}
+          {list.length===0&&<div style={{textAlign:"center",padding:"24px",color:"#2a1a06",fontSize:"15px",letterSpacing:"2px"}}>NO ENTRIES YET</div>}
+        </div>
+      ):(
+        <div>
+          {draft.map((e,i)=>(
+            <div key={i} style={{background:"#0e0803",border:"1px solid #2a1a06",borderRadius:"2px",padding:"9px 10px",marginBottom:"6px"}}>
+              <div style={{display:"flex",alignItems:"center",gap:"8px",marginBottom:"7px"}}>
+                <div style={{width:"26px",height:"26px",borderRadius:"50%",background:"#161006",border:"1px solid #4a3a10",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>
+                  <span style={{fontSize:"14px",fontWeight:"900",color:"#c8a040",fontFamily:"monospace"}}>{e.edition}</span>
+                </div>
+<input value={e.editionName||""} onChange={ev=>setDraft(d=>d.map((x,j)=>j===i?{...x,editionName:ev.target.value}:x))} placeholder={`Edition ${e.edition}`} style={{...inpStyle,flex:1,fontSize:"14px"}}/>
+                <button onClick={()=>removeEdition(i)} style={{background:"none",border:"1px solid #2a1006",color:"#5a2010",cursor:"pointer",fontSize:"16px",padding:"2px 6px",borderRadius:"2px",lineHeight:1}}>×</button>
+              </div>
+              <div style={{marginBottom:"6px"}}>
+                <div style={{fontSize:"13px",color:"#3a2508",marginBottom:"4px",letterSpacing:"2px",textTransform:"uppercase"}}>Champion Name</div>
+                <input value={e.champion} onChange={ev=>setDraft(d=>d.map((x,j)=>j===i?{...x,champion:ev.target.value}:x))}
+                  placeholder="Enter champion name..." style={{...inpStyle,display:"block",width:"100%",boxSizing:"border-box"}}/>
+              </div>
+              <div>
+                <div style={{fontSize:"13px",color:"#3a2508",marginBottom:"4px",letterSpacing:"2px",textTransform:"uppercase"}}>Notes (optional)</div>
+                <input value={e.notes||""} onChange={ev=>setDraft(d=>d.map((x,j)=>j===i?{...x,notes:ev.target.value}:x))}
+                  placeholder="e.g. 2-0 in the final" style={{...inpStyle,display:"block",width:"100%",boxSizing:"border-box"}}/>
+              </div>
+            </div>
+          ))}
+          <button onClick={addEdition} style={{width:"100%",padding:"8px",background:"transparent",border:"1px solid #3a2a0a",color:"#7a5a20",fontSize:"14px",cursor:"pointer",borderRadius:"2px",letterSpacing:"3px",fontFamily:"monospace",marginBottom:"6px"}}>+ ADD EDITION</button>
+          <button onClick={save} style={{width:"100%",padding:"9px",background:"transparent",border:"1px solid #7a5a20",color:"#c8a96e",fontSize:"15px",cursor:"pointer",borderRadius:"2px",letterSpacing:"3px",fontFamily:"monospace"}}>SAVE HALL OF FAME</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ChampionBanner({player}){
+  const col=tc(player?.badge?.tier||"P1");
+  return(
+    <div style={{padding:"16px",background:"linear-gradient(180deg,#0f1206,#0a0d04)",border:"1px solid #5a7a10",borderRadius:"4px",textAlign:"center",marginTop:"10px",animation:"champReveal 0.6s cubic-bezier(0.34,1.56,0.64,1) both",boxShadow:"0 0 40px #4a6a1020"}}>
+      <div style={{fontSize:"20px",marginBottom:"6px",animation:"fadeIn 0.4s 0.3s both"}}>🏆</div>
+      <div style={{fontSize:"14px",letterSpacing:"5px",color:"#6a9a20",marginBottom:"8px",textTransform:"uppercase",animation:"fadeSlideIn 0.4s 0.4s both"}}>Tournament Champion</div>
+      <div style={{fontSize:"22px",fontWeight:"900",color:"#c8e040",fontFamily:"monospace",textShadow:"0 0 30px #a0c03080",animation:"fadeSlideIn 0.4s 0.5s both"}}>{player?.name}</div>
+      <div style={{fontSize:"15px",color:"#6a8020",marginTop:"4px",animation:"fadeIn 0.4s 0.7s both"}}>{player?.badge?.tier} · {player?.score}%</div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ADMIN PANEL  (formula + player management)
+// ═══════════════════════════════════════════════════════════════════════════════
+const PANEL_TABS = ["PLAYERS","PENDING","FORMULA","TIERS","BADGES"];
+
+function AdminPanel({state,onClose,onApprove,onReject,onRemovePlayer,onRedraw,onReset,onFormulaChange,onAddRandom}){
+  const [tab,setTab]=useState("PLAYERS");
+  const [drag,setDrag]=useState(null);
+  const [formula,setFormula]=useState(state.formula||DEFAULT_FORMULA);
+  const [dirty,setDirty]=useState(false);
+
+  const {players=[],pending=[]}=state;
+  const sorted=[...players].sort((a,b)=>b.score-a.score);
+
+  function saveFormula(){
+    onFormulaChange(formula);
+    setDirty(false);
+  }
+  function fSet(k,v){
+    setFormula(f=>({...f,[k]:parseFloat(v)||0}));
+    setDirty(true);
+  }
+
+  const inp={background:"#080501",border:"1px solid #3a2a0a",borderRadius:"2px",color:"#c8a96e",padding:"5px 8px",fontSize:"17px",fontFamily:"monospace",outline:"none",width:"80px",textAlign:"right",boxSizing:"border-box"};
+
+  return(
+    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.95)",zIndex:150,display:"flex",alignItems:"flex-start",justifyContent:"center",padding:"14px",overflowY:"auto"}}>
+      <div style={{width:"100%",maxWidth:"680px",background:"#0c0802",border:"1px solid #5a3a10",borderRadius:"4px",padding:"16px"}}>
+        {/* Header */}
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:"12px"}}>
+          <div>
+            <div style={{fontSize:"15px",letterSpacing:"4px",color:"#7a5a20",textTransform:"uppercase"}}>Admin Panel</div>
+            <div style={{fontSize:"13px",color:"#3a2508",marginTop:"2px"}}>{players.length} players · {pending.length} pending</div>
+          </div>
+          <button onClick={onClose} style={{background:"transparent",border:"1px solid #3a2a0a",color:"#7a5a20",padding:"5px 10px",fontSize:"15px",cursor:"pointer",borderRadius:"2px",fontFamily:"monospace"}}>CLOSE</button>
+        </div>
+
+        {/* Tabs */}
+        <div style={{display:"flex",gap:"3px",marginBottom:"12px",overflowX:"auto"}}>
+          {PANEL_TABS.map(t=>(
+            <button key={t} onClick={()=>setTab(t)}
+              style={{padding:"5px 9px",background:tab===t?"#160e02":"transparent",border:`1px solid ${tab===t?"#7a5a20":"#1a1206"}`,color:tab===t?"#c8a96e":"#3a2508",fontSize:"13px",cursor:"pointer",borderRadius:"2px",fontFamily:"monospace",whiteSpace:"nowrap",position:"relative"}}>
+              {t}{t==="PENDING"&&pending.length>0&&<span style={{marginLeft:"4px",background:"#7a2010",color:"#ffa090",borderRadius:"8px",padding:"0 4px",fontSize:"13px"}}>{pending.length}</span>}
+            </button>
+          ))}
+        </div>
+
+        {/* PLAYERS */}
+        {tab==="PLAYERS"&&(
+          <div>
+            <div style={{maxHeight:"340px",overflowY:"auto",marginBottom:"8px"}}>
+              {sorted.map((p,i)=>(
+                <div key={p.id} style={{display:"flex",alignItems:"center",gap:"7px",padding:"6px 8px",background:"#0e0803",border:"1px solid #1a1206",borderRadius:"2px",marginBottom:"3px"}}>
+                  <span style={{fontSize:"12px",color:"#3a2508",fontFamily:"monospace",minWidth:"18px"}}>{i+1}</span>
+                  <FamilyCircle tier={p.badge?.tier||"P1"} size={18}/>
+                  <div style={{flex:1,minWidth:0}}>
+                    <div style={{fontSize:"16px",color:"#c8a96e",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.name}</div>
+                    <div style={{fontSize:"17px",color:"#3a2508"}}>{p.badge?.tier} · {p.score}%</div>
+                  </div>
+                  <button onClick={()=>onRemovePlayer(p.id)} style={{background:"none",border:"1px solid #2a1006",color:"#5a2010",cursor:"pointer",fontSize:"17px",padding:"2px 6px",borderRadius:"2px",lineHeight:1}}>×</button>
+                </div>
+              ))}
+              {players.length===0&&<div style={{textAlign:"center",padding:"20px",color:"#2a1a06",fontSize:"15px"}}>NO PLAYERS</div>}
+            </div>
+            <div style={{display:"flex",gap:"6px",flexWrap:"wrap"}}>
+              <button onClick={onAddRandom} style={{flex:1,minWidth:"120px",padding:"8px",background:"transparent",border:"1px solid #3a5a10",color:"#6a9a20",fontSize:"14px",cursor:"pointer",borderRadius:"2px",letterSpacing:"2px",fontFamily:"monospace"}}>+ 16 RANDOM</button>
+              <button onClick={onRedraw} style={{flex:1,minWidth:"120px",padding:"8px",background:"transparent",border:"1px solid #3a4a10",color:"#5a8a20",fontSize:"14px",cursor:"pointer",borderRadius:"2px",letterSpacing:"2px",fontFamily:"monospace"}}>REDRAW GROUPS</button>
+              <button onClick={()=>{onReset();}} style={{flex:"0 0 100%",padding:"8px",background:"transparent",border:"1px solid #4a1a06",color:"#7a2010",fontSize:"14px",cursor:"pointer",borderRadius:"2px",letterSpacing:"2px",fontFamily:"monospace"}}>↺ RESET TOURNAMENT</button>
+            </div>
+          </div>
+        )}
+
+        {/* PENDING */}
+        {tab==="PENDING"&&(
+          <div>
+            {pending.length===0&&<div style={{textAlign:"center",padding:"24px",color:"#2a1a06",fontSize:"15px",letterSpacing:"2px"}}>NO PENDING REQUESTS</div>}
+            {pending.map(p=>{
+              const col=tc(p.badge?.tier||"P1");
+              return(
+                <div key={p.id} style={{background:"#0e0803",border:"1px solid #2a1a06",borderRadius:"2px",padding:"8px 10px",marginBottom:"6px"}}>
+                  <div style={{display:"flex",alignItems:"center",gap:"8px",marginBottom:"6px"}}>
+                    <FamilyCircle tier={p.badge?.tier||"P1"} size={20}/>
+                    <div style={{flex:1,minWidth:0}}>
+                      <div style={{fontSize:"16px",color:"#c8a96e",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.name}</div>
+                      <div style={{fontSize:"13px",color:"#3a2508"}}>{p.badge?.label} · {p.badge?.tier} · {p.deaths} deaths{p.hasStar?" · ★":""}</div>
+                    </div>
+                    <span style={{fontFamily:"monospace",fontSize:"13px",fontWeight:"900",color:col.text}}>{p.score}%</span>
+                  </div>
+                  <div style={{display:"flex",gap:"6px"}}>
+                    <button onClick={()=>onApprove(p.id)} style={{flex:1,padding:"6px",background:"transparent",border:"1px solid #3a6010",color:"#80c040",fontSize:"14px",cursor:"pointer",borderRadius:"2px",letterSpacing:"2px",fontFamily:"monospace"}}>✓ APPROVE</button>
+                    <button onClick={()=>onReject(p.id)} style={{flex:1,padding:"6px",background:"transparent",border:"1px solid #5a1a06",color:"#c04030",fontSize:"14px",cursor:"pointer",borderRadius:"2px",letterSpacing:"2px",fontFamily:"monospace"}}>✕ REJECT</button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* FORMULA */}
+        {tab==="FORMULA"&&(
+          <div>
+            <div style={{fontSize:"13px",color:"#3a2508",marginBottom:"12px",lineHeight:1.7}}>These values affect how player skill scores are calculated from their badge, deaths and star.</div>
+            {[
+              ["badgeScoreMax","Badge Score Max","Max raw badge value"],
+              ["curveExponent","Curve Exponent","Badge score curve steepness"],
+              ["multBase","Mult Base","Base tier multiplier"],
+              ["multStep","Mult Step","Multiplier per tier rank"],
+              ["posPenalty","Position Penalty","Penalty per badge position"],
+              ["deathCap","Death Cap","Max deaths counted"],
+              ["starBonus","Star Bonus","Flat bonus for star"],
+            ].map(([k,label,desc])=>(
+              <div key={k} style={{display:"flex",alignItems:"center",gap:"10px",marginBottom:"7px",padding:"6px 8px",background:"#0e0803",border:"1px solid #1a1206",borderRadius:"2px"}}>
+                <div style={{flex:1,minWidth:0}}>
+                  <div style={{fontSize:"15px",color:"#c8a96e"}}>{label}</div>
+                  <div style={{fontSize:"13px",color:"#3a2508"}}>{desc}</div>
+                </div>
+                <input type="number" value={formula[k]} onChange={e=>fSet(k,e.target.value)} style={inp} step="0.1"/>
+              </div>
+            ))}
+            {dirty&&(
+              <button onClick={saveFormula} style={{width:"100%",padding:"9px",marginTop:"6px",background:"transparent",border:"1px solid #7a5a20",color:"#c8a96e",fontSize:"15px",cursor:"pointer",borderRadius:"2px",letterSpacing:"3px",fontFamily:"monospace"}}>SAVE FORMULA</button>
+            )}
+          </div>
+        )}
+
+        {/* TIERS */}
+        {tab==="TIERS"&&(
+          <div style={{maxHeight:"380px",overflowY:"auto"}}>
+            <div style={{fontSize:"13px",color:"#3a2508",marginBottom:"8px",lineHeight:1.7}}>Tier ranking order (best → worst). Reorder by drag-and-drop.</div>
+            {TIER_RANKING.map((tier,i)=>{
+              const col=tc(tier);
+              return(
+                <div key={tier} draggable onDragStart={()=>setDrag(tier)} onDragOver={e=>e.preventDefault()} onDrop={()=>setDrag(null)}
+                  style={{display:"flex",alignItems:"center",gap:"8px",padding:"5px 8px",background:"#0e0803",border:"1px solid #1a1206",borderRadius:"2px",marginBottom:"2px",cursor:"grab"}}>
+                  <span style={{fontSize:"14px",color:"#3a2508",fontFamily:"monospace",minWidth:"18px"}}>{i+1}</span>
+                  <FamilyCircle tier={tier} size={18}/>
+                  <span style={{fontSize:"16px",color:col.text,fontFamily:"monospace",fontWeight:"bold"}}>{tier}</span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* BADGES */}
+        {tab==="BADGES"&&(
+          <div style={{maxHeight:"380px",overflowY:"auto"}}>
+            <div style={{fontSize:"13px",color:"#3a2508",marginBottom:"8px"}}>All {BADGES.length} badges in the system.</div>
+            {TIER_RANKING.map(tier=>{
+              const tierbadges=BADGES.filter(b=>b.tier===tier);
+              if(!tierbadges.length) return null;
+              const col=tc(tier);
+              return(
+                <div key={tier} style={{marginBottom:"10px"}}>
+                  <div style={{fontSize:"13px",letterSpacing:"3px",color:col.text,marginBottom:"4px",textTransform:"uppercase"}}>{tier}</div>
+                  {tierbadges.map(b=>(
+                    <div key={b.id} style={{display:"flex",alignItems:"center",gap:"8px",padding:"4px 8px",background:"#0c0701",border:"1px solid #1a1206",borderRadius:"2px",marginBottom:"2px"}}>
+                      <FamilyCircle tier={b.tier} size={16}/>
+                      <span style={{fontSize:"15px",color:"#c8a96e"}}>{b.label}</span>
+                      <span style={{fontSize:"13px",color:"#3a2508",marginLeft:"auto",fontFamily:"monospace"}}>pos {b.pos}</span>
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// DRAW GROUPS POPUP
+// ═══════════════════════════════════════════════════════════════════════════════
+function DrawGroupsModal({playerCount,onConfirm,onCancel}){
+  const maxGroups=Math.floor(playerCount/2);
+  const [numGroups,setNumGroups]=useState(Math.min(4,maxGroups));
+  const [groupSize,setGroupSize]=useState(4);
+  const total=numGroups*groupSize;
+  return(
+    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.93)",zIndex:150,display:"flex",alignItems:"center",justifyContent:"center",padding:"24px"}}>
+      <div style={{width:"100%",maxWidth:"480px",background:"#0c0802",border:"1px solid #5a3a10",borderRadius:"4px",padding:"22px"}}>
+        <div style={{fontSize:"15px",letterSpacing:"4px",color:"#7a5a20",marginBottom:"4px",textTransform:"uppercase"}}>Draw Groups</div>
+        <div style={{fontSize:"14px",color:"#3a2508",marginBottom:"16px"}}>{playerCount} players registered</div>
+        <div style={{marginBottom:"12px"}}>
+          <label style={{display:"block",fontSize:"14px",letterSpacing:"3px",color:"#5a4020",marginBottom:"6px",textTransform:"uppercase"}}>Number of Groups</label>
+          <div style={{display:"flex",gap:"5px",flexWrap:"wrap"}}>
+            {[2,3,4,5,6,8].filter(n=>n<=maxGroups).map(n=>(
+              <button key={n} onClick={()=>setNumGroups(n)}
+                style={{padding:"6px 12px",background:numGroups===n?"#160e02":"transparent",border:`1px solid ${numGroups===n?"#7a5a20":"#2a1a06"}`,color:numGroups===n?"#c8a96e":"#4a3010",fontSize:"16px",cursor:"pointer",borderRadius:"2px",fontFamily:"monospace"}}>
+                {n}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div style={{marginBottom:"16px"}}>
+          <label style={{display:"block",fontSize:"14px",letterSpacing:"3px",color:"#5a4020",marginBottom:"6px",textTransform:"uppercase"}}>Players Per Group</label>
+          <div style={{display:"flex",gap:"5px",flexWrap:"wrap"}}>
+            {[3,4,5,6,8].filter(s=>s*numGroups<=playerCount+numGroups-1).map(s=>(
+              <button key={s} onClick={()=>setGroupSize(s)}
+                style={{padding:"6px 12px",background:groupSize===s?"#160e02":"transparent",border:`1px solid ${groupSize===s?"#7a5a20":"#2a1a06"}`,color:groupSize===s?"#c8a96e":"#4a3010",fontSize:"16px",cursor:"pointer",borderRadius:"2px",fontFamily:"monospace"}}>
+                {s}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div style={{padding:"8px",background:"#0e0803",border:"1px solid #1a1206",borderRadius:"2px",marginBottom:"14px",fontSize:"14px",color:"#5a4020",lineHeight:1.7}}>
+          {numGroups} groups × {groupSize} players = {total} slots · {playerCount} registered<br/>
+          {total>playerCount?<span style={{color:"#c04030"}}>Some groups will have fewer players</span>:total<playerCount?<span style={{color:"#c04030"}}>Only top {total} players will be seeded</span>:<span style={{color:"#6a9a20"}}>Perfect fit</span>}
+          <br/>Group stage: {getRounds(groupSize)} round{getRounds(groupSize)!==1?"s":""} each
+        </div>
+        <div style={{display:"flex",gap:"8px"}}>
+          <button onClick={()=>onConfirm(numGroups,groupSize)} style={{flex:1,padding:"10px",background:"transparent",border:"1px solid #7a5a20",color:"#c8a96e",fontSize:"15px",cursor:"pointer",borderRadius:"2px",letterSpacing:"3px",fontFamily:"monospace"}}>DRAW</button>
+          <button onClick={onCancel} style={{padding:"10px 14px",background:"transparent",border:"1px solid #2a1a06",color:"#4a3010",fontSize:"15px",cursor:"pointer",borderRadius:"2px",fontFamily:"monospace"}}>CANCEL</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// MAIN APP
+// ═══════════════════════════════════════════════════════════════════════════════
+function App(){
+  // ── shared state (synced with Firebase) ──
+  const [sharedState,setSharedState]=useState({
+    phase:"register", players:[], pending:[], groups:[], schedules:{},
+    bracket:null, bracketMode:"normal", formula:DEFAULT_FORMULA,
+  });
+
+  const [tab,setTab]                 = useState("register");
+  const [groupTab,setGroupTab]       = useState(0);
+  const [isOrg,setIsOrg]             = useState(false);
+  const [showPass,setShowPass]       = useState(false);
+  const [showAdmin,setShowAdmin]     = useState(false);
+  const [showDrawModal,setShowDrawModal] = useState(false);
+  const [showModeSelect,setShowModeSelect] = useState(false);
+  const [loaded,setLoaded]           = useState(false);
+
+  // ── load + poll shared state ──
+  const busyRef=useRef(false); // true while an update is in flight
+  // Request notification permission once
+  useEffect(()=>{
+    if('Notification' in window && Notification.permission === 'default'){
+      Notification.requestPermission();
+    }
+  },[]);
+  const localTsRef=useRef(0);  // timestamp of our last write
+
+  // ── Firebase real-time listener ──
+  useEffect(()=>{
+    const ref = fbRef(fbDB, TKEY);
+    // Initial load
+    sharedLoad().then(s=>{ if(s) setSharedState(s); setLoaded(true); });
+    // Real-time updates
+    const unsub = fbOnValue(ref, (snap)=>{
+      if(!snap.exists()) return;
+      const s = snap.val();
+      if(s && !busyRef.current){
+        const remoteTs = s._ts||0;
+        if(remoteTs > localTsRef.current){
+          const prevPending = sharedState.pending?.length || 0;
+          setSharedState(s);
+          // Browser notification when new player registers
+          const newPending = s.pending?.length || 0;
+          if(newPending > prevPending && Notification.permission === 'granted'){
+            const newest = s.pending?.[s.pending.length-1];
+            new Notification('Doors Tournament', {
+              body: `New registration: ${newest?.name || 'Unknown'} (${newest?.score || 0}%)`,
+              icon: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect fill="%23080504" width="32" height="32"/><text y="24" x="4" font-size="24">🚪</text></svg>'
+            });
+          }
+        }
+      }
+    });
+    return ()=>unsub();
+  },[]);
+
+  async function update(patch){
+    busyRef.current=true;
+    const ts=Date.now();
+    localTsRef.current=ts;
+    const next={...sharedState,...patch,_ts:ts};
+    setSharedState(next);
+    try { await sharedSave(next); } finally { busyRef.current=false; }
+  }
+
+  // ── player registration (goes to pending) ──
+  async function submitPlayer(p){ await update({pending:[...sharedState.pending,p]}); }
+
+  // ── organizer actions ──
+  async function approvePlayer(id){
+    const p=sharedState.pending.find(x=>x.id===id);
+    if(!p) return;
+    await update({
+      pending:sharedState.pending.filter(x=>x.id!==id),
+      players:[...sharedState.players,{...p,approved:true}]
+    });
+  }
+  async function rejectPlayer(id){ await update({pending:sharedState.pending.filter(x=>x.id!==id)}); }
+  async function removePlayer(id){ await update({players:sharedState.players.filter(p=>p.id!==id)}); }
+  async function addRandom(){
+    const existing=new Set(sharedState.players.map(p=>p.name));
+    // Generate candidates with numbered suffixes to always get 16 unique names
+    const candidates=[];
+    let attempt=0;
+    while(candidates.length<16 && attempt<200){
+      attempt++;
+      const base=RANDOM_NAMES[Math.floor(Math.random()*RANDOM_NAMES.length)];
+      const suffix=Math.floor(Math.random()*999)+1;
+      const name=existing.size<RANDOM_NAMES.length?base:`${base}${suffix}`;
+      const nm=existing.has(name)?`${base}${suffix}`:name;
+      if(!existing.has(nm)){existing.add(nm);candidates.push(nm);}
+    }
+    const newPlayers=candidates.map((name,i)=>{
+      const badge=BADGES[Math.floor(Math.random()*BADGES.length)];
+      const deaths=Math.floor(Math.random()*600);
+      const hasStar=Math.random()>0.6;
+      const score=calcScore(badge,deaths,hasStar,DEFAULT_FORMULA);
+      return {id:Date.now()+"_"+i+"_"+Math.random(),name,badge,deaths,hasStar,score,approved:true};
+    });
+    await update({players:[...sharedState.players,...newPlayers]});
+  }
+
+  async function doDrawGroups(numGroups,groupSize){
+    const drawn=drawGroups(sharedState.players,numGroups,groupSize);
+    const rounds=getRounds(groupSize);
+    const newSched={};
+    drawn.forEach((g,gi)=>{ newSched[gi]=makeGroupSchedule(g,rounds); });
+    setGroupTab(0);
+    await update({groups:drawn,schedules:newSched,phase:"groups"});
+    setTab("groups");
+  }
+
+  async function updateGroupResult(gi,matchId,winner,pf1,pf2){
+    const ns={...sharedState.schedules,
+      [gi]:sharedState.schedules[gi].map(m=>m.id!==matchId?m:{
+        ...m,
+        p1Win:winner==="p1"?true:winner==="p2"?false:null,
+        p2Win:winner==="p2"?true:winner==="p1"?false:null,
+        p1Points:pf1!==""?parseInt(pf1):null,
+        p2Points:pf2!==""?parseInt(pf2):null,
+      })
+    };
+    await update({schedules:ns});
+  }
+
+  // ── bracket setup ──
+  async function startBracketWithMode(mode){
+    setShowModeSelect(false);
+    const b=mode==="double"
+      ? buildDoubleElimBracket(sharedState.groups,sharedState.schedules)
+      : buildNormalBracket(sharedState.groups,sharedState.schedules);
+    await update({bracket:b,bracketMode:mode,phase:"bracket"});
+    setTab("bracket");
+  }
+
+  // ── normal bracket game winner ──
+  async function setNormalGameWinner(matchId,gameIdx,side){
+    let b={...sharedState.bracket};
+    function applyToMatch(m){
+      if(m.id!==matchId) return m;
+      const games=[...(m.games||[])];
+      games[gameIdx]=side;
+      const w1=games.filter(g=>g==="p1").length;
+      const w2=games.filter(g=>g==="p2").length;
+      const need=neededToWin(m.bo||3);
+      const done=w1>=need||w2>=need;
+      const winner=done?(w1>w2?m.p1:m.p2):null;
+      const loser=done?(w1>w2?m.p2:m.p1):null;
+      return {...m,games,wins1:w1,wins2:w2,done,winner,loser};
+    }
+    b.rounds=b.rounds.map(r=>r.map(applyToMatch));
+    if(b.thirdPlace) b.thirdPlace=applyToMatch(b.thirdPlace);
+    if(b.final) b.final=applyToMatch(b.final);
+    if(b.final?.done) b.champion=b.final.winner;
+    b=advanceNormalBracket(b);
+    await update({bracket:b});
+  }
+
+
+  // ── double elim game winner ──────────────────────────────────────────────────
+  // Exact structure (using 4 groups = 8 advancers = 4 WB R1 matches as example):
+  //
+  //   WB R1: 4 matches  → 4 winners advance WB, 4 losers drop to LB
+  //   LB R1: 2 matches  ← 4 LB players pair up (losers vs losers)
+  //   WB R2: 2 matches  → 2 winners advance WB, 2 losers drop to LB
+  //   LB R2: 2 matches  ← LB R1 winners (2) vs WB R2 losers (2)
+  //   LB R3: 1 match    ← 2 LB R2 winners play each other → 1 LB finalist
+  //   WB R3: 1 match    ← 2 WB R2 winners → 1 WB champion
+  //   Grand Final       ← WB champion vs LB finalist
+  //   (Reset if LB winner wins GF)
+  //
+  // The bracket is FULLY PRE-BUILT at generation time with TBD slots.
+  // This function ONLY fills in results and populates TBD slots as they become known.
+  async function setDoubleGameWinner(matchId,gameIdx,side){
+    const br=sharedState.bracket;
+    // Deep-copy everything
+    let b={
+      ...br,
+      wMatches:br.wMatches.map(m=>({...m,games:[...(m.games||[])]})),
+      lMatches:br.lMatches.map(m=>({...m,games:[...(m.games||[])]})),
+      grandFinal:br.grandFinal?{...br.grandFinal,games:[...(br.grandFinal.games||[])]}:null,
+      grandFinalReset2:br.grandFinalReset2?{...br.grandFinalReset2,games:[...(br.grandFinalReset2.games||[])]}:null,
+    };
+
+    // Resolve: mark the clicked game's winner
+    function resolve(m){
+      if(m.id!==matchId) return m;
+      const games=[...(m.games||[])]; games[gameIdx]=side;
+      const w1=games.filter(g=>g==="p1").length, w2=games.filter(g=>g==="p2").length;
+      const done=w1>=1||w2>=1;
+      return {...m,games,wins1:w1,wins2:w2,done,
+        winner:done?(w1>=1?m.p1:m.p2):null,
+        loser: done?(w1>=1?m.p2:m.p1):null};
+    }
+    b.wMatches=b.wMatches.map(resolve);
+    b.lMatches=b.lMatches.map(resolve);
+    if(b.grandFinal?.id===matchId)       b.grandFinal=resolve(b.grandFinal);
+    if(b.grandFinalReset2?.id===matchId) b.grandFinalReset2=resolve(b.grandFinalReset2);
+
+    // ── Propagate: fill TBD slots in already-existing matches ──────────────
+    // Each match has p1/p2 which may be null (TBD). We fill them once the
+    // feeder match is done. Matches reference feeders by a "feeder" field set
+    // at bracket-generation time: {p1Feeder:"wb_r1_m0_winner", p2Feeder:"lb_r1_m0_winner"}
+    // We index all match results by id for fast lookup.
+    function buildResultMap(b){
+      const map={};
+      [...b.wMatches,...b.lMatches].forEach(m=>{
+        if(m.done){
+          map[m.id+"_winner"]=m.winner;
+          map[m.id+"_loser"]=m.loser;
+        }
+      });
+      if(b.grandFinal?.done){
+        map[b.grandFinal.id+"_winner"]=b.grandFinal.winner;
+        map[b.grandFinal.id+"_loser"]=b.grandFinal.loser;
+      }
+      return map;
+    }
+
+    function fillSlots(matches, resMap){
+      return matches.map(m=>{
+        let updated={...m};
+        if(!updated.p1 && updated.p1Feeder) updated={...updated,p1:resMap[updated.p1Feeder]||null};
+        if(!updated.p2 && updated.p2Feeder) updated={...updated,p2:resMap[updated.p2Feeder]||null};
+        return updated;
+      });
+    }
+
+    // Run fillSlots twice (cascade: filling a slot may unlock another)
+    for(let pass=0;pass<3;pass++){
+      const rm=buildResultMap(b);
+      b.wMatches=fillSlots(b.wMatches,rm);
+      b.lMatches=fillSlots(b.lMatches,rm);
+      if(b.grandFinal) b.grandFinal=fillSlots([b.grandFinal],rm)[0];
+      if(b.grandFinalReset2) b.grandFinalReset2=fillSlots([b.grandFinalReset2],rm)[0];
+    }
+
+    // ── Grand Final result ─────────────────────────────────────────────────
+    if(b.grandFinal?.done&&!b.grandFinalReset&&!b.grandFinalReset2){
+      if(b.grandFinal.winner?.id===b.grandFinal.p2?.id){
+        // LB winner beat WB winner → reset match
+        b.grandFinalReset=true;
+        b.grandFinalReset2={
+          id:"gf_reset",
+          p1:b.grandFinal.p1, p1Feeder:null,
+          p2:b.grandFinal.p2, p2Feeder:null,
+          wins1:0,wins2:0,games:[],done:false,winner:null,loser:null,bo:1,bracket:"grand"
+        };
+      } else {
+        b.champion=b.grandFinal.winner;
+      }
+    }
+    if(b.grandFinalReset2?.done&&!b.champion){
+      b.champion=b.grandFinalReset2.winner;
+    }
+
+    await update({bracket:b});
+  }
+
+  async function resetTournament(){
+    // 1. Lock the poller immediately
+    busyRef.current=true;
+    const ts=Date.now();
+    localTsRef.current=ts;
+    // 2. Build the fresh state (preserve HOF and formula)
+    const fresh={
+      phase:"register",players:[],pending:[],groups:[],schedules:{},
+      bracket:null,bracketMode:"normal",grandFinalReset:false,
+      formula:sharedState.formula||DEFAULT_FORMULA,
+      hallOfFame:sharedState.hallOfFame||DEFAULT_HOF,
+      _ts:ts,
+    };
+    // 3. Update React state instantly so UI resets right now
+    setSharedState(fresh);
+    setTab("register");
+    setShowAdmin(false);
+    // 4. Write reset to Firebase
+    try {
+      await fbSet(fbRef(fbDB, TKEY), fresh);
+    } catch(e) {
+      console.error("Reset storage error:", e);
+    } finally {
+      busyRef.current=false;
+    }
+  }
+  async function handleFormulaChange(f){ await update({formula:f}); }
+
+  const {phase,players=[],pending=[],groups=[],schedules={},bracket,bracketMode,formula}=sharedState;
+  const champion=bracket?.champion;
+  const letters="ABCDEFGHIJKLMNOP".split("");
+
+  if(!loaded) return <div style={{minHeight:"100vh",background:"#080504",display:"flex",alignItems:"center",justifyContent:"center",color:"#3a2508",fontFamily:"monospace",fontSize:"16px",letterSpacing:"4px"}}>LOADING...</div>;
+
+  return(
+    <div style={{minHeight:"100vh",background:"#080504",backgroundImage:"radial-gradient(ellipse at 50% 0%,#180c02 0%,#080504 70%)",fontFamily:"monospace",color:"#c8a96e",display:"flex",flexDirection:"column",alignItems:"center",padding:"20px 24px"}}>
+      <style>{`
+        @keyframes titleFlicker{0%,100%{opacity:1}50%{opacity:0.82}75%{opacity:0.93}}
+        @keyframes fadeSlideIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+        @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+        @keyframes slideInLeft{from{opacity:0;transform:translateX(-20px)}to{opacity:1;transform:translateX(0)}}
+        @keyframes cardReveal{0%{opacity:0;transform:scale(0.88) translateY(10px)}60%{opacity:1;transform:scale(1.03) translateY(-2px)}100%{opacity:1;transform:scale(1) translateY(0)}}
+        @keyframes drawSweep{from{opacity:0;transform:translateX(-30px)}to{opacity:1;transform:translateX(0)}}
+        @keyframes bracketLine{from{width:0}to{width:100%}}
+        @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(200,169,110,0)}50%{box-shadow:0 0 0 4px rgba(200,169,110,0.15)}}
+        @keyframes tabFade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+        @keyframes champReveal{0%{opacity:0;transform:scale(0.7)}70%{transform:scale(1.08)}100%{opacity:1;transform:scale(1)}}
+        @keyframes colSlideIn{from{opacity:0;transform:translateX(32px)}to{opacity:1;transform:translateX(0)}}
+        @keyframes connDraw{from{opacity:0;stroke-dashoffset:60}to{opacity:1;stroke-dashoffset:0}}
+        @keyframes gfPulse{0%{box-shadow:0 0 0 0 rgba(200,160,32,0)}60%{box-shadow:0 0 0 8px rgba(200,160,32,0.18)}100%{box-shadow:0 0 0 0 rgba(200,160,32,0)}}
+        .bracket-new-col{animation:colSlideIn 0.45s cubic-bezier(0.22,1,0.36,1) both}
+        .bracket-new-card{animation:cardReveal 0.4s cubic-bezier(0.22,1,0.36,1) both}
+        .bracket-gf-appear{animation:colSlideIn 0.55s cubic-bezier(0.22,1,0.36,1) both, gfPulse 1.2s 0.55s ease both}
+        *{user-select:none;-webkit-user-select:none}
+        input,textarea,select{user-select:text!important;-webkit-user-select:text!important}
+        select:focus,input:focus{outline:1px solid #7a5a20!important}
+        ::-webkit-scrollbar{width:4px}::-webkit-scrollbar-track{background:#0a0500}::-webkit-scrollbar-thumb{background:#3a2a0a;border-radius:2px}
+        input[type=number]::-webkit-inner-spin-button{opacity:0.25}
+        option{background:#0d0802;color:#c8a96e}
+        .tab-content{animation:tabFade 0.25s ease both}
+        .match-card{transition:border-color 0.2s,background 0.2s}
+        .btn-hover{transition:background 0.15s,border-color 0.15s,color 0.15s}
+      `}</style>
+
+      {showPass&&<PasscodeModal onSuccess={()=>{setIsOrg(true);setShowPass(false);}} onCancel={()=>setShowPass(false)}/>}
+      {showAdmin&&(
+        <AdminPanel state={sharedState} onClose={()=>setShowAdmin(false)}
+          onApprove={approvePlayer} onReject={rejectPlayer} onRemovePlayer={removePlayer}
+          onRedraw={()=>{setShowDrawModal(true);setShowAdmin(false);}}
+          onReset={()=>{resetTournament();setShowAdmin(false);}}
+          onFormulaChange={handleFormulaChange}
+          onAddRandom={addRandom}/>
+      )}
+      {showDrawModal&&(
+        <DrawGroupsModal playerCount={players.length}
+          onConfirm={(ng,gs)=>{doDrawGroups(ng,gs);setShowDrawModal(false);}}
+          onCancel={()=>setShowDrawModal(false)}/>
+      )}
+      {showModeSelect&&(
+        <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.93)",zIndex:150,display:"flex",alignItems:"center",justifyContent:"center",padding:"24px"}}>
+          <div style={{width:"100%",maxWidth:"480px",background:"#0c0802",border:"1px solid #5a3a10",borderRadius:"4px",padding:"22px"}}>
+            <div style={{fontSize:"15px",letterSpacing:"4px",color:"#7a5a20",marginBottom:"4px",textTransform:"uppercase"}}>Playoff Format</div>
+            <div style={{fontSize:"14px",color:"#3a2508",marginBottom:"16px",lineHeight:1.7}}>Choose how the knockout stage will work.</div>
+            <div style={{display:"flex",flexDirection:"column",gap:"8px"}}>
+              <button onClick={()=>startBracketWithMode("normal")} style={{padding:"12px 14px",background:"transparent",border:"1px solid #5a3a10",color:"#c8a96e",fontSize:"15px",cursor:"pointer",borderRadius:"2px",fontFamily:"monospace",textAlign:"left"}}>
+                <div style={{fontWeight:"bold",marginBottom:"4px",letterSpacing:"2px"}}>NORMAL BRACKET</div>
+                <div style={{fontSize:"14px",color:"#5a4020",lineHeight:1.6}}>Single elimination. QF best of 3 · SF best of 5 · Final + 3rd best of 7.</div>
+              </button>
+              <button onClick={()=>startBracketWithMode("double")} style={{padding:"12px 14px",background:"transparent",border:"1px solid #3a5a10",color:"#80c040",fontSize:"15px",cursor:"pointer",borderRadius:"2px",fontFamily:"monospace",textAlign:"left"}}>
+                <div style={{fontWeight:"bold",marginBottom:"4px",letterSpacing:"2px"}}>DOUBLE ELIMINATION</div>
+                <div style={{fontSize:"14px",color:"#3a5a20",lineHeight:1.6}}>Lose once = LB. Lose twice = out. WB winner must be beaten twice. All matches are single games.</div>
+              </button>
+            </div>
+            <button onClick={()=>setShowModeSelect(false)} style={{width:"100%",marginTop:"10px",background:"transparent",border:"1px solid #2a1a06",color:"#4a3010",padding:"8px",fontSize:"15px",cursor:"pointer",borderRadius:"2px",fontFamily:"monospace"}}>CANCEL</button>
+          </div>
+        </div>
+      )}
+
+      {/* Page content — constrained width */}
+      <div style={{width:"min(65vw,860px)",display:"flex",flexDirection:"column",alignItems:"stretch"}}>
+
+      {/* Header */}
+      <div style={{textAlign:"center",marginBottom:"12px"}}>
+        <div style={{fontSize:"13px",letterSpacing:"8px",color:"#3a2508",marginBottom:"5px",textTransform:"uppercase"}}>roblox doors</div>
+        <h1 style={{fontSize:"clamp(28px,4.5vw,52px)",fontWeight:"900",letterSpacing:"5px",color:"#e8c070",animation:"titleFlicker 4s infinite",textShadow:"0 0 40px #c8841030",margin:0,textTransform:"uppercase"}}>Tournament</h1>
+        <div style={{width:"60px",height:"1px",background:"linear-gradient(90deg,transparent,#7a5a20,transparent)",margin:"7px auto 4px"}}/>
+        <div style={{fontSize:"14px",letterSpacing:"3px",color:"#5a3e18"}}>by Dr. Ben Martinez M.</div>
+        {!isOrg&&<div style={{fontSize:"13px",color:"#2a1a06",marginTop:"3px",letterSpacing:"1px"}}>Spectator view · updates every {POLL_MS/1000}s</div>}
+      </div>
+
+      {/* Stats bar */}
+      <div style={{width:"100%",display:"flex",gap:"10px",marginBottom:"12px"}}>
+        {[{l:"Players",v:players.length},{l:"Pending",v:pending.length||"—"},{l:"Groups",v:groups.length||"—"},{l:"Phase",v:phase.slice(0,1).toUpperCase()+phase.slice(1)}].map(({l,v})=>(
+          <div key={l} style={{flex:1,background:"#0a0601",border:`1px solid ${l==="Pending"&&pending.length>0?"#4a1a06":"#1a1206"}`,borderRadius:"3px",padding:"10px 8px",textAlign:"center"}}>
+            <div style={{fontSize:"clamp(20px,2.5vw,28px)",fontWeight:"900",color:l==="Pending"&&pending.length>0?"#c04030":"#c8a96e",fontFamily:"monospace"}}>{v}</div>
+            <div style={{fontSize:"11px",color:"#3a2508",letterSpacing:"1px",textTransform:"uppercase",marginTop:"2px"}}>{l}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Champion */}
+      {champion&&(
+        <div style={{width:"100%",marginBottom:"12px",padding:"16px 24px",background:"#0f1206",border:"1px solid #4a6a10",borderRadius:"3px",textAlign:"center"}}>
+          <div style={{fontSize:"14px",letterSpacing:"4px",color:"#6a9a20",marginBottom:"5px",textTransform:"uppercase"}}>🏆 Tournament Champion</div>
+          <div style={{fontSize:"20px",fontWeight:"900",color:"#c8e040",fontFamily:"monospace",textShadow:"0 0 20px #a0c03060"}}>{champion.name}</div>
+          <div style={{fontSize:"15px",color:"#6a8020",marginTop:"3px"}}>{champion.badge?.tier} · {champion.score}%</div>
+        </div>
+      )}
+
+      {/* Card */}
+      <div style={{width:"100%",background:"linear-gradient(180deg,#0f0a04,#070403)",border:"1px solid #3a2a0a",borderRadius:"6px",overflow:"hidden",boxShadow:"0 0 80px rgba(0,0,0,0.9)"}}>
+        <div style={{display:"flex",borderBottom:"1px solid #2a1a06",overflowX:"auto"}}>
+          {[["register","REGISTER"],["roster",`ROSTER(${players.length})`],["groups","GROUPS"],["bracket","BRACKET"],["hof","HALL OF FAME"]].map(([k,l])=>(
+            <button key={k} onClick={()=>setTab(k)} style={{flex:"0 0 auto",padding:"14px 20px",background:tab===k?"#160e02":"transparent",border:"none",borderBottom:tab===k?"2px solid #c8841060":"2px solid transparent",color:tab===k?"#c8a96e":"#3a2508",fontSize:"16px",letterSpacing:"2px",cursor:"pointer",fontFamily:"monospace",whiteSpace:"nowrap"}}>{l}</button>
+          ))}
+        </div>
+        <div style={{padding:"24px 28px"}}>
+
+          {/* REGISTER */}
+          {tab==="register"&&(
+            <div key="register" style={{animation:"tabFade 0.22s ease both"}}>
+              <RegisterForm onRegister={submitPlayer} existingNames={players.map(p=>p.name)} pending={pending}/>
+            </div>
+          )}
+
+          {/* ROSTER */}
+          {tab==="roster"&&(
+            <div key="roster" style={{animation:"tabFade 0.22s ease both"}}>
+              <div style={{fontSize:"14px",color:"#3a2508",marginBottom:"10px",lineHeight:1.7}}>{players.length} approved · {pending.length} awaiting approval</div>
+              {players.length===0&&<div style={{textAlign:"center",padding:"20px",color:"#2a1a06",fontSize:"15px",letterSpacing:"2px"}}>NO PLAYERS YET</div>}
+              {[...players].sort((a,b)=>b.score-a.score).map((p,i)=>{
+                const col=tc(p.badge?.tier||"P1");
+                return(
+                  <div key={p.id} style={{display:"flex",alignItems:"center",gap:"10px",padding:"10px 14px",background:"#0c0801",border:"1px solid #1a1206",borderRadius:"2px",marginBottom:"3px"}}>
+                    <span style={{fontSize:"12px",color:"#3a2508",fontFamily:"monospace",minWidth:"18px"}}>{i+1}</span>
+                    <FamilyCircle tier={p.badge?.tier||"P1"} size={20}/>
+                    <div style={{flex:1,minWidth:0}}>
+                      <div style={{fontSize:"16px",color:"#c8a96e",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{p.name}</div>
+                      <div style={{fontSize:"11px",color:"#3a2508"}}>{p.badge.label} · {p.badge.tier}</div>
+                    </div>
+                    <span style={{fontFamily:"monospace",fontSize:"17px",fontWeight:"900",color:col.text}}>{p.score}%</span>
+                  </div>
+                );
+              })}
+              {isOrg&&players.length>=4&&phase==="register"&&(
+                <button onClick={()=>setShowDrawModal(true)} style={{width:"100%",marginTop:"10px",padding:"10px",background:"transparent",border:"1px solid #7a5a20",color:"#c8a96e",fontSize:"15px",letterSpacing:"4px",textTransform:"uppercase",cursor:"pointer",borderRadius:"2px",fontFamily:"monospace"}}
+                  onMouseEnter={e=>e.target.style.background="#110901"} onMouseLeave={e=>e.target.style.background="transparent"}>
+                  ▶ Draw Groups
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* GROUPS */}
+          {tab==="groups"&&(
+            groups.length===0?<div style={{textAlign:"center",padding:"24px",color:"#2a1a06",fontSize:"15px",letterSpacing:"2px"}}>GROUPS NOT DRAWN YET</div>:(
+              <div key="groups" style={{animation:"tabFade 0.22s ease both"}}>
+                <div style={{display:"flex",gap:"4px",marginBottom:"12px",overflowX:"auto"}}>
+                  {groups.map((_,gi)=>(
+                    <button key={gi} onClick={()=>setGroupTab(gi)} style={{padding:"8px 16px",background:groupTab===gi?"#160e02":"transparent",border:`1px solid ${groupTab===gi?"#7a5a20":"#2a1a06"}`,color:groupTab===gi?"#c8a96e":"#4a3010",fontSize:"14px",cursor:"pointer",borderRadius:"2px",fontFamily:"monospace",whiteSpace:"nowrap",animation:`drawSweep ${0.05+gi*0.06}s ease both`}}>
+                      Group {letters[gi]}
+                    </button>
+                  ))}
+                </div>
+                <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) minmax(0,1fr)",gap:"clamp(12px,2vw,28px)",alignItems:"start"}}>
+                  <div>
+                    <div style={{fontSize:"clamp(13px,1.2vw,15px)",letterSpacing:"3px",color:"#5a4020",marginBottom:"8px",textTransform:"uppercase"}}>Standings</div>
+                    <GroupTable players={groups[groupTab]||[]} schedule={schedules[groupTab]||[]}/>
+                  </div>
+                  <div>
+                    <div style={{fontSize:"clamp(13px,1.2vw,15px)",letterSpacing:"3px",color:"#5a4020",marginBottom:"8px",textTransform:"uppercase"}}>Schedule — Group {letters[groupTab]}</div>
+                    <GroupSchedule players={groups[groupTab]||[]} schedule={schedules[groupTab]||[]} onResult={(mid,w,p1,p2)=>updateGroupResult(groupTab,mid,w,p1,p2)} isOrg={isOrg}/>
+                  </div>
+                </div>
+                {isOrg&&(
+                  <button onClick={()=>setShowModeSelect(true)} style={{width:"100%",marginTop:"12px",padding:"12px",background:"transparent",border:"1px solid #7a5a20",color:"#c8a96e",fontSize:"clamp(12px,1.1vw,14px)",letterSpacing:"4px",textTransform:"uppercase",cursor:"pointer",borderRadius:"3px",fontFamily:"monospace"}}
+                    onMouseEnter={e=>e.target.style.background="#110901"} onMouseLeave={e=>e.target.style.background="transparent"}>
+                    ▶ Generate Playoffs
+                  </button>
+                )}
+              </div>
+            )
+          )}
+
+          {/* BRACKET */}
+          {tab==="bracket"&&(
+            !bracket?<div style={{textAlign:"center",padding:"24px",color:"#2a1a06",fontSize:"15px",letterSpacing:"2px"}}>PLAYOFFS NOT GENERATED YET</div>:
+            <div key="bracket" style={{animation:"tabFade 0.22s ease both"}}>
+              {bracketMode==="double"
+                ?<DoubleElimBracket bracket={bracket} onSetWinner={setDoubleGameWinner} isOrg={isOrg}/>
+                :<NormalBracket bracket={bracket} onSetWinner={setNormalGameWinner} isOrg={isOrg}/>}
+            </div>
+          )}
+
+          {/* HALL OF FAME */}
+          {tab==="hof"&&(
+            <div key="hof" style={{animation:"tabFade 0.22s ease both"}}>
+              <HallOfFame entries={sharedState.hallOfFame||[]} isOrg={isOrg}
+                onSave={async (entries)=>{ await update({hallOfFame:entries}); }}/>
+            </div>
+          )}
+
+        </div>
+      </div>
+
+      {/* Bottom bar — always visible */}
+      <div style={{marginTop:"12px",width:"100%",maxWidth:"1200px",display:"flex",gap:"6px",alignItems:"center",flexWrap:"wrap",justifyContent:"center"}}>
+        {!isOrg?(
+          <button onClick={()=>setShowPass(true)} style={{background:"transparent",border:"1px solid #181206",color:"#221808",fontSize:"14px",letterSpacing:"3px",textTransform:"uppercase",cursor:"pointer",padding:"6px 16px",borderRadius:"2px",fontFamily:"monospace",transition:"all 0.18s"}}
+            onMouseEnter={e=>{e.target.style.borderColor="#5a3a10";e.target.style.color="#7a5a20";}}
+            onMouseLeave={e=>{e.target.style.borderColor="#181206";e.target.style.color="#221808";}}>
+            ⚙ Organizer
+          </button>
+        ):(
+          <>
+            <button onClick={()=>setShowAdmin(true)} style={{background:"transparent",border:"1px solid #5a3a10",color:"#c8a96e",fontSize:"14px",letterSpacing:"2px",textTransform:"uppercase",cursor:"pointer",padding:"6px 14px",borderRadius:"2px",fontFamily:"monospace",position:"relative"}}>
+              Admin Panel{pending.length>0&&<span style={{marginLeft:"5px",background:"#7a2010",color:"#ffa090",borderRadius:"8px",padding:"0 5px",fontSize:"13px"}}>{pending.length}</span>}
+            </button>
+            <button onClick={()=>resetTournament()} style={{background:"transparent",border:"1px solid #3a1006",color:"#6a2010",fontSize:"14px",letterSpacing:"2px",textTransform:"uppercase",cursor:"pointer",padding:"6px 12px",borderRadius:"2px",fontFamily:"monospace"}}>
+              ↺ Reset
+            </button>
+            <button onClick={()=>setIsOrg(false)} style={{background:"transparent",border:"1px solid #1a1206",color:"#3a2810",fontSize:"14px",letterSpacing:"2px",textTransform:"uppercase",cursor:"pointer",padding:"6px 10px",borderRadius:"2px",fontFamily:"monospace"}}>Lock</button>
+          </>
+        )}
+      </div>
+
+      <div style={{marginTop:"10px",textAlign:"center"}}>
+        <div style={{fontSize:"13px",color:"#2a1a08",letterSpacing:"2px",marginBottom:"2px"}}>© 2026 Dr. Ben Martinez M.</div>
+        <div style={{fontSize:"13px",color:"#181206",letterSpacing:"2px"}}>Not affiliated with LSPLASH or Roblox</div>
+      </div>
+
+      </div>{/* end page content wrapper */}
+    </div>
+  );
+}
+
+
+    // Mount
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App/>);
+  </script>
+</body>
+</html>
